@@ -21,9 +21,12 @@ namespace net {
  * When Wi-Fi drops, the channel is dropped with it: the server issues a new one
  * with the next /iam.
  *
- * publish_alive() tells the server the board is alive: an empty message to
- * "alive/<channel>". That topic lies outside "<channel>/+", so the board does not
- * receive its own message.
+ * The server follows the connection through empty messages: "online/<channel>"
+ * once subscribed, and "offline/<channel>" when the connection is closed. When it
+ * is lost instead, the broker publishes that same "offline/<channel>" as the
+ * board's last will, once 1.5 x MQTT_KEEPALIVE (15 s) pass without a word from it.
+ * publish_alive() sends "alive/<channel>". These topics lie outside "<channel>/+",
+ * so the board does not receive its own messages.
  *
  * on_connected fires once the broker connection is up and subscribed. on_disconnected
  * fires when that connection is lost, or is closed because Wi-Fi dropped or a new

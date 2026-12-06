@@ -22,7 +22,18 @@ namespace net {
 	}
 
 	void Iam::loop() {
-		if (!pending || !network.wifi().is_connected() || millis() - last_try_ms < wait_ms) {
+		if (!network.wifi().is_connected()) {
+			return;
+		}
+
+		if (!pending) {
+			if (millis() - alive_ms >= IAM_ALIVE_MS) {
+				send_alive();
+			}
+			return;
+		}
+
+		if (millis() - last_try_ms < wait_ms) {
 			return;
 		}
 
@@ -36,6 +47,7 @@ namespace net {
 		if (accepted) {
 			log_i("POST /iam -> %d", response.status);
 			pending = false;
+			alive_ms = millis();   // the server sets last_active on /iam as well
 			device_manager.apply_state(doc["state"].as<JsonObjectConst>());
 			network.mqtt().connect(doc["channel"] | "");
 			return;
@@ -44,6 +56,17 @@ namespace net {
 		last_try_ms = millis();
 		wait_ms = wait_ms ? std::min<unsigned long>(wait_ms * 2, IAM_RETRY_MAX_MS) : IAM_RETRY_MS;
 		log_e("POST /iam -> %d %s, retry in %lu ms", response.status, response.body.c_str(), wait_ms);
+	}
+
+	void Iam::send_alive() {
+		alive_ms = millis();
+
+		// Over MQTT, not HTTPS: without PSRAM there is no room for a second TLS session next to MQTT's.
+		if (network.mqtt().publish_alive()) {
+			log_i("alive sent over MQTT");
+		} else {
+			log_e("alive not sent: MQTT is not connected");
+		}
 	}
 
 }

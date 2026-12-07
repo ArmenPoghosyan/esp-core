@@ -136,6 +136,7 @@ void IDevice::to_json(JsonObject json, uint8_t flags) const {
 		JsonArray list = json["abilities"].to<JsonArray>();
 		for (const AbilityBase* ability : abilities) {
 			list.add(static_cast<uint8_t>(ability->get_type()));
+			ability->attributes_to_json(json);
 		}
 	}
 

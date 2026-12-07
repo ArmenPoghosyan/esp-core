@@ -31,7 +31,7 @@ void Http::set_ca_cert(const char* pem) {
 	ca_cert = pem;
 }
 
-void Http::set_client_cert(const char* crt_pem, const char* key_pem) {
+void Http::set_client_cert(const String& crt_pem, const String& key_pem) {
 	client_crt = crt_pem;
 	client_key = key_pem;
 }
@@ -55,9 +55,9 @@ HttpResponse Http::request(const char* method, const String& url, const String* 
 		} else {
 			secure.setCACertBundle(ca_cert_bundle);     // verify against Mozilla roots
 		}
-		if (client_crt && client_key) {
-			secure.setCertificate(client_crt);
-			secure.setPrivateKey(client_key);
+		if (!client_crt.isEmpty() && !client_key.isEmpty()) {
+			secure.setCertificate(client_crt.c_str());
+			secure.setPrivateKey(client_key.c_str());
 		}
 		began = http.begin(secure, url);
 	} else {

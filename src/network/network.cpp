@@ -2,13 +2,13 @@
 
 #include "env.h"
 #include "network/captive_portal.h"
-#include "network/device_cert.h"
 #include "network/dns.h"
 #include "network/esp_now.h"
 #include "network/http.h"
 #include "network/iam.h"
 #include "network/mqtt.h"
 #include "network/wifi.h"
+#include "store/certificate_store.h"
 
 Network::Network() = default;
 Network::~Network() = default;
@@ -37,7 +37,14 @@ net::CaptivePortal& Network::captive_portal() {
 net::Http& Network::http() {
 	if (!http_) {
 		http_ = std::unique_ptr<net::Http>(new net::Http());
-		http_->set_client_cert(device_crt, device_key);
+
+		// The board's identity, set in the captive portal. Without it the server refuses /iam.
+		const CertificateStore certificate;
+		if (certificate.has_certificate()) {
+			http_->set_client_cert(certificate.get_certificate(), certificate.get_key());
+		} else {
+			log_w("no device certificate: set it in the setup portal");
+		}
 	}
 	return *http_;
 }

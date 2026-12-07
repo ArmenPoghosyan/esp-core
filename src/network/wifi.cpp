@@ -190,7 +190,6 @@ namespace net {
 		WiFi.softAP(device_manager.get_ap_name().c_str());   // "<manufacturer>-<MAC suffix>"
 		set_state(State::CAPTIVE);
 
-		network.captive_portal().on_finished([this]() { toggle_requested = true; });
 		network.captive_portal().begin();
 
 		if (was_connected) {

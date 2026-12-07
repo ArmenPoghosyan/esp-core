@@ -1,16 +1,14 @@
 #include "includes.h"
 
-#include "device/type/light.h"
-#include "led/led.h"
+#include "device/type/sensor.h"
 
-LED led(21);
-ColorDimmableLight light("Light 1");
+TemperatureHumiditySensor climate("Climate Sensor");
 
 void setup()
 {
-	Serial.setDebugOutput(true);   // log_x() output reaches the USB port only with this; otherwise it goes to the UART0 pins
+	climate.set_temperature(25);
+	climate.set_humidity(50);
 
-	light.attach_to_led(led);
 	network.begin();
 }
 

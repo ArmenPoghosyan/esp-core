@@ -18,6 +18,9 @@ class AbilityBase {
 
 	/** Sets the state from a JSON value; false when the value is not of this ability's type. */
 	virtual bool set_state_from_json(JsonVariantConst value) = 0;
+	
+	/** Adds the ability's attributes to the device's JSON representation. */
+	virtual void attributes_to_json(JsonObject device) const {}
 
 	protected:
 	IDevice* get_device() const;

@@ -6,7 +6,7 @@
 # Produces crt/device.crt and crt/device.key (EC P-256, which mbedTLS on the
 # ESP32 handles well), plus crt/device.crt.fingerprint holding the certificate's
 # SHA-256 fingerprint (lowercase hex, no colons). Valid until 9999-12-31 unless [days] is given.
-# Refuses to overwrite existing files.
+# Asks before overwriting an existing certificate.
 set -euo pipefail
 
 CN="${1:-esp-device}"
@@ -22,8 +22,12 @@ FPR="$OUT_DIR/device.crt.fingerprint"
 mkdir -p "$OUT_DIR"
 
 if [[ -e "$CRT" || -e "$KEY" || -e "$FPR" ]]; then
-	echo "error: $CRT, $KEY or $FPR already exists; delete them first to regenerate" >&2
-	exit 1
+	# No answer (e.g. nothing to read from) counts as no.
+	read -r -p "crt/ already has a certificate; overwriting loses its private key. Overwrite? [y/N] " answer || answer=""
+	if [[ ! "$answer" =~ ^[Yy]$ ]]; then
+		echo "kept the existing certificate" >&2
+		exit 1
+	fi
 fi
 
 # Relative file names: a native Windows openssl can't read Git Bash's /c/... paths.

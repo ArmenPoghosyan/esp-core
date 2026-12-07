@@ -13,6 +13,10 @@ enum class AbilityType : uint8_t {
 	ON_OFF = 1,
 	BRIGHTNESS,
 	COLOR,
+	SPEED_MODE,
+	EFFECT_MODE,
+	TEMPERATURE,
+	HUMIDITY,
 };
 
 enum JsonDeviceFlags : uint8_t {

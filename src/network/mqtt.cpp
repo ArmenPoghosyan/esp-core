@@ -7,6 +7,7 @@
 #include "device/device.h"
 #include "device/manager.h"
 #include "env.h"
+#include "network/iam.h"
 #include "network/network.h"
 #include "network/wifi.h"
 
@@ -28,8 +29,9 @@ namespace net {
 			on_message(topic, payload, length);
 		});
 
-		// Fires in the network task, like loop(), so no locking is needed.
+		// Both fire in the network task, like loop(), so no locking is needed.
 		network.wifi().on_disconnected([this]() { close(); });
+		network.iam().on_accepted([this](const String& channel) { connect(channel); });   // a new channel with every /iam
 	}
 
 	void Mqtt::loop() {

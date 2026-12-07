@@ -2,6 +2,9 @@
 
 #include <Arduino.h>
 
+#include <functional>
+#include <vector>
+
 namespace net {
 
 /**
@@ -11,7 +14,8 @@ namespace net {
  *
  * The server answers {"status": true, "state": {"<device id>": {...}, ...}, "channel": "..."}.
  * The state is applied with DeviceManager::apply_state(), and the channel is
- * handed to Mqtt::connect(); the server issues a new channel with every answer.
+ * handed to the on_accepted callbacks (Mqtt connects to it); the server issues
+ * a new channel with every answer.
  *
  * A failed request (an HTTP error, or "status" not true) is retried after
  * IAM_RETRY_MS, the wait doubling on each further failure up to IAM_RETRY_MAX_MS.
@@ -31,9 +35,14 @@ class Iam {
 	void begin();   // call once; Network::begin() does in Wi-Fi mode
 	void loop();
 
+	/** The server accepted /iam: the devices' state is sent, and `channel` is the MQTT channel it issued. */
+	void on_accepted(std::function<void(const String& channel)> callback);
+
 	private:
 	void send_alive();   // report alive over MQTT and restart the interval
+	void fire_accepted(const String& channel);   // runs the on_accepted callbacks
 
+	std::vector<std::function<void(const String&)>> accepted_callbacks;
 	bool pending = false;           // the server has not yet accepted /iam for this connection
 	unsigned long last_try_ms = 0;
 	unsigned long wait_ms = 0;      // before the next try, 0 = at once

@@ -13,6 +13,7 @@ namespace net {
 	class EspNow;
 	class Iam;
 	class Mqtt;
+	class DeepSleep;
 }
 
 /**
@@ -34,6 +35,7 @@ class Network {
 	net::EspNow& now();
 	net::Iam& iam();
 	net::Mqtt& mqtt();
+	net::DeepSleep& deep_sleep();
 
 	/** Start the configured modules and the task that drives them. Call once from setup(). */
 	void begin();
@@ -52,6 +54,7 @@ class Network {
 	std::unique_ptr<net::EspNow> now_;
 	std::unique_ptr<net::Iam> iam_;
 	std::unique_ptr<net::Mqtt> mqtt_;
+	std::unique_ptr<net::DeepSleep> deep_sleep_;
 };
 
 // The single, globally-available network instance.

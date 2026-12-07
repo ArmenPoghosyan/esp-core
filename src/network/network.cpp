@@ -2,6 +2,7 @@
 
 #include "env.h"
 #include "network/captive_portal.h"
+#include "network/deep_sleep.h"
 #include "network/dns.h"
 #include "network/esp_now.h"
 #include "network/http.h"
@@ -70,6 +71,13 @@ net::Mqtt& Network::mqtt() {
 	return *mqtt_;
 }
 
+net::DeepSleep& Network::deep_sleep() {
+	if (!deep_sleep_) {
+		deep_sleep_ = std::unique_ptr<net::DeepSleep>(new net::DeepSleep());
+	}
+	return *deep_sleep_;
+}
+
 void Network::begin() {
 	if (task) {
 		return;   // already started
@@ -78,7 +86,14 @@ void Network::begin() {
 	#if DEVICE_MODE == DEVICE_MODE_WIFI
 	wifi().begin();
 	iam().begin();
-	mqtt().begin();
+
+	// A board that sleeps between reports reports with /iam alone: it cannot be
+	// commanded, and over MQTT the server would see it go offline after every report.
+	if (deep_sleep_ && deep_sleep_->is_enabled()) {
+		deep_sleep_->begin();
+	} else {
+		mqtt().begin();
+	}
 	#endif
 
 	// A task rather than a timer: the modules need a real stack (the setup
@@ -113,5 +128,8 @@ void Network::loop() {
 	}
 	if (mqtt_) {
 		mqtt_->loop();
+	}
+	if (deep_sleep_) {
+		deep_sleep_->loop();   // last: it may not return
 	}
 }

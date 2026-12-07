@@ -28,6 +28,7 @@
 #define IAM_RETRY_MS				5000			// wait after a failed /iam; doubles on each further failure
 #define IAM_RETRY_MAX_MS			300000			// upper bound for that wait
 #define IAM_ALIVE_MS				600000			// between alive reports (over MQTT) once /iam is accepted (10 minutes)
+#define DEEP_SLEEP_AWAKE_MAX_MS		20000			// battery mode: a wake that has not reported by then sleeps anyway
 
 #define MQTT_HOST					"iot.aplink.am"
 #define MQTT_PORT					8883			// TLS

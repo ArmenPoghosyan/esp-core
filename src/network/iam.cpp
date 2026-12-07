@@ -49,13 +49,24 @@ namespace net {
 			pending = false;
 			alive_ms = millis();   // the server sets last_active on /iam as well
 			device_manager.apply_state(doc["state"].as<JsonObjectConst>());
-			network.mqtt().connect(doc["channel"] | "");
+			fire_accepted(doc["channel"] | "");
 			return;
 		}
 
 		last_try_ms = millis();
 		wait_ms = wait_ms ? std::min<unsigned long>(wait_ms * 2, IAM_RETRY_MAX_MS) : IAM_RETRY_MS;
 		log_e("POST /iam -> %d %s, retry in %lu ms", response.status, response.body.c_str(), wait_ms);
+	}
+
+	void Iam::on_accepted(std::function<void(const String& channel)> callback) {
+		accepted_callbacks.push_back(std::move(callback));
+	}
+
+	void Iam::fire_accepted(const String& channel) {
+		for (size_t i = 0; i < accepted_callbacks.size(); i++) {
+			const std::function<void(const String&)> callback = accepted_callbacks[i];   // a copy: it may register more
+			callback(channel);
+		}
 	}
 
 	void Iam::send_alive() {

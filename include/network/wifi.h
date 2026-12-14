@@ -34,7 +34,9 @@ namespace net {
 	 * as soon as the driver reports it missing.
 	 *
 	 * LED: slow blink while not connected, fast blink in captive mode, solid when
-	 * connected. Holding the button toggles captive mode.
+	 * connected. Without a device certificate it shows error code
+	 * WIFI_CODE_NO_CERTIFICATE instead (that many blinks, a pause, again), except
+	 * in captive mode. Holding the button toggles captive mode.
 	 *
 	 * on_connected fires once a network is joined. on_disconnected fires when that
 	 * network is lost, when disconnect() is called, or when captive mode opens
@@ -95,6 +97,7 @@ namespace net {
 		size_t event_id = 0;                        // WiFi.onEvent() registration, 0 = none
 
 		unsigned long blink_ms = 0;   // current LED blink rate, 0 = not blinking
+		bool code_shown = false;      // the LED shows the no-certificate error code
 
 		std::vector<std::function<void()>> connected_callbacks;
 		std::vector<std::function<void()>> disconnected_callbacks;

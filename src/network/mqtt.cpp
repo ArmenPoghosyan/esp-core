@@ -4,6 +4,7 @@
 
 #include <algorithm>
 
+#include "device/device.h"
 #include "device/manager.h"
 #include "env.h"
 #include "network/iam.h"
@@ -30,7 +31,7 @@ namespace net {
 
 		// Both fire in the network task, like loop(), so no locking is needed.
 		network.wifi().on_disconnected([this]() { close(); });
-		network.iam().on_accepted([this](const String& channel) { connect(channel); });   // a new channel with every /iam
+		network.iam().on_accepted([this](const MqttLogin& login) { connect(login); });   // a new channel and login with every /iam
 	}
 
 	void Mqtt::loop() {
@@ -40,6 +41,7 @@ namespace net {
 
 		if (client.connected()) {
 			client.loop();   // delivers messages to on_message() and keeps the connection alive
+			send_reports();
 			return;
 		}
 
@@ -55,9 +57,11 @@ namespace net {
 		}
 	}
 
-	void Mqtt::connect(const String& new_channel) {
+	void Mqtt::connect(const MqttLogin& login) {
 		close();   // the server no longer publishes to the previous channel
-		channel = new_channel;
+		channel = login.channel;
+		username = login.username;
+		password = login.password;
 		wait_ms = 0;
 	}
 
@@ -68,11 +72,13 @@ namespace net {
 	void Mqtt::open() {
 		const String will = "offline/" + channel;   // the broker publishes it when the connection is lost
 
-		if (client.connect(device_manager.get_mac_address().c_str(), MQTT_USERNAME, MQTT_PASSWORD, will.c_str(), 0, false, "")
+		// The channel is the client id: the broker accepts the login only with it, and only for the topics named after it
+		if (client.connect(channel.c_str(), username.c_str(), password.c_str(), will.c_str(), 0, false, "")
 			&& client.subscribe(channel.c_str())) {
 			log_i("MQTT subscribed to %s", channel.c_str());
 			wait_ms = 0;   // a later drop is retried at once
 			subscribed = true;
+			reported_ms.clear();   // the reports' intervals start over with the connection
 			client.publish(("online/" + channel).c_str(), "");
 			fire_connected();
 			return;
@@ -97,6 +103,8 @@ namespace net {
 			client.disconnect();
 		}
 		channel = "";
+		username = "";
+		password = "";
 
 		if (subscribed) {
 			subscribed = false;
@@ -113,6 +121,46 @@ namespace net {
 
 		// {"state": {"<device id>": {...}, ...}}: every device the server changed at once, applied together
 		device_manager.apply_state(doc["state"].as<JsonObjectConst>());
+	}
+
+	void Mqtt::send_reports() {
+		if (!subscribed) {
+			return;
+		}
+
+		for (const auto& entry : device_manager.get_devices()) {
+			const IDevice& device = *entry.second;
+			const uint32_t interval_s = device.get_report_interval();
+			if (!interval_s) {
+				continue;
+			}
+
+			const auto last = reported_ms.find(&device);
+			if (last == reported_ms.end()) {
+				reported_ms[&device] = millis();   // the first interval starts now: /iam has just sent the state
+				continue;
+			}
+			if (millis() - last->second < interval_s * 1000UL) {
+				continue;
+			}
+			last->second = millis();   // a failed report is not retried early: the next one is due anyway
+
+			// {"state": {...}} as the device writes it, moved under its id
+			JsonDocument written;
+			device.to_json(written.to<JsonObject>(), JSON_DEVICE_STATE);
+
+			char key[DEVICE_ID_LENGTH + 1];
+			snprintf(key, sizeof(key), "%llu", static_cast<unsigned long long>(entry.first));
+
+			JsonDocument report;
+			report["state"][key] = written["state"];
+
+			String payload;
+			serializeJson(report, payload);
+			if (!client.publish(("report/" + channel).c_str(), payload.c_str())) {
+				log_e("report of %s not sent", device.get_name());
+			}
+		}
 	}
 
 	// ---------------------------------------------------------------- callbacks

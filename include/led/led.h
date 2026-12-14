@@ -15,6 +15,12 @@ class LED {
 	uint8_t brightness = 255;
 	std::vector<std::function<void(bool)>> change_callbacks;
 
+	// blink_code(): the pattern, and the step it is at (even = on, odd = off)
+	uint8_t code_count = 0;
+	uint8_t code_step = 0;
+	unsigned long code_interval = 0;
+	unsigned long code_pause = 0;
+
 	void fire_change();   // runs the on_change callbacks with the current state
 
 	public:
@@ -31,7 +37,8 @@ class LED {
 	void set(bool state);
 	bool isOn();
 	void blink(unsigned long interval = 500);
-	void stop_blink();
+	void blink_code(uint8_t count, unsigned long interval, unsigned long pause);   // `count` (1+) blinks, `interval` on and off, then off for `pause`; repeats
+	void stop_blink();   // ends blink() and blink_code()
 	void set_brightness(uint8_t brightness);
 	void set_brightness_percentage(uint8_t brightness);
 	uint8_t get_brightness() const;

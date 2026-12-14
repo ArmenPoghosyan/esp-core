@@ -8,6 +8,7 @@
 #include "env.h"
 #include "network/captive_portal.h"
 #include "network/network.h"
+#include "store/certificate_store.h"
 
 namespace net {
 
@@ -258,6 +259,18 @@ namespace net {
 
 	void Wifi::set_state(State next) {
 		state = next;
+
+		// The server refuses a board without its certificate, whatever the network:
+		// the error code says so, except in captive mode, where the certificate is set.
+		if (state != State::CAPTIVE && !CertificateStore().has_certificate()) {
+			if (!code_shown) {   // as below: keep the rhythm while stepping through the networks
+				led.blink_code(WIFI_CODE_NO_CERTIFICATE, WIFI_BLINK_CODE_MS, WIFI_BLINK_CODE_PAUSE_MS);
+				code_shown = true;
+				blink_ms = 0;
+			}
+			return;
+		}
+		code_shown = false;
 
 		if (state == State::CONNECTED) {
 			led.stop_blink();

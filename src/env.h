@@ -13,6 +13,9 @@
 #define WIFI_BUTTON_HOLD_MS			5000			// hold to toggle captive mode
 #define WIFI_BLINK_IDLE_MS			1000			// blink: not connected
 #define WIFI_BLINK_CAPTIVE_MS		125				// blink: captive mode
+#define WIFI_BLINK_CODE_MS			300				// error code: each blink on, and off between blinks
+#define WIFI_BLINK_CODE_PAUSE_MS	1000			// error code: off before it repeats
+#define WIFI_CODE_NO_CERTIFICATE	2				// error code (blinks): no device certificate, set it in the setup portal
 #define WIFI_CONNECT_TIMEOUT_MS		15000			// upper bound per credential (absent networks are skipped much sooner)
 #define WIFI_CONNECT_ATTEMPTS		2				// tries per credential when the AP answers but the join fails
 #define WIFI_PREFER_LAST_GOOD		1				// 1: start with the network that worked last, 0: always primary -> backups
@@ -32,8 +35,6 @@
 
 #define MQTT_HOST					"iot.aplink.am"
 #define MQTT_PORT					8883			// TLS
-#define MQTT_USERNAME				"aplink_iot"
-#define MQTT_PASSWORD				"7094a64deda36a66e72f888a6f98a081"
 #define MQTT_BUFFER_SIZE			1024			// bytes; the largest message, topic included
 #define MQTT_TIMEOUT_S				10				// TCP connect and TLS handshake, each; blocks the network task
 #define MQTT_RETRY_MS				5000			// wait after a failed broker connect; doubles on each further failure

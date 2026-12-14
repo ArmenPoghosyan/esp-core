@@ -25,6 +25,7 @@ class IDevice {
 	uint64_t id;
 	bool passive = false;
 	bool reportable = false;
+	uint32_t report_interval = 0;   // seconds, 0 = no periodic report
 	std::vector<AbilityBase*> abilities;
 	std::vector<std::function<void(AbilityType, const StateValue&)>> state_update_listeners;
 
@@ -61,8 +62,16 @@ class IDevice {
 	 */
 	IDevice& make_reportable();
 
+	/**
+	 * @brief Sends the device's state (a sensor's readings) to the server every
+	 *        `seconds` while the board is connected over MQTT. 0 = never.
+	 *        The server keeps it for a passive or reportable device only.
+	 */
+	IDevice& report_every(uint32_t seconds);
+
 	bool is_passive() const;
 	bool is_reportable() const;
+	uint32_t get_report_interval() const;   // seconds, 0 = no periodic report
 
 	/**
 	 * @brief Registers a new ability with the device.

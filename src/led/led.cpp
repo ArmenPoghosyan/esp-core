@@ -90,6 +90,35 @@ void LED::blink(unsigned long interval) {
 	xTimerStart(timer, 0);
 }
 
+void LED::blink_code(uint8_t count, unsigned long interval, unsigned long pause) {
+	stop_blink();
+
+	code_count = count;
+	code_step = 0;
+	code_interval = interval;
+	code_pause = pause;
+	on();   // step 0: the first blink
+
+	// One-shot: each step sets the LED and re-arms the timer for its own length.
+	timer = xTimerCreate("LED Code Timer", pdMS_TO_TICKS(interval), pdFALSE, (void*)this, [](TimerHandle_t xTimer)
+		{
+			LED* led = (LED*)pvTimerGetTimerID(xTimer);
+			if (!led) {
+				return;
+			}
+
+			const uint8_t steps = led->code_count * 2;
+			led->code_step = (led->code_step + 1) % steps;
+			led->set(led->code_step % 2 == 0);
+
+			const bool last = led->code_step == steps - 1;   // the off step before the code repeats
+			xTimerChangePeriod(xTimer, pdMS_TO_TICKS(last ? led->code_pause : led->code_interval), 0);
+		}
+	);
+
+	xTimerStart(timer, 0);
+}
+
 void LED::stop_blink() {
 	if (timer) {
 		xTimerDelete(timer, 0);

@@ -28,7 +28,7 @@ namespace net {
 		}
 
 		// Fires in the network task, like loop(), so no locking is needed.
-		network.iam().on_accepted([this](const String&) { reported = true; });
+		network.iam().on_accepted([this](const MqttLogin&) { reported = true; });
 		active = true;
 	}
 

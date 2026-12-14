@@ -50,12 +50,21 @@ IDevice& IDevice::make_reportable() {
 	return *this;
 }
 
+IDevice& IDevice::report_every(uint32_t seconds) {
+	report_interval = seconds;
+	return *this;
+}
+
 bool IDevice::is_passive() const {
 	return passive;
 }
 
 bool IDevice::is_reportable() const {
 	return reportable;
+}
+
+uint32_t IDevice::get_report_interval() const {
+	return report_interval;
 }
 
 uint64_t IDevice::generate_id() const {

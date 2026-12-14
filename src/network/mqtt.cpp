@@ -4,7 +4,6 @@
 
 #include <algorithm>
 
-#include "device/device.h"
 #include "device/manager.h"
 #include "env.h"
 #include "network/iam.h"
@@ -67,12 +66,11 @@ namespace net {
 	}
 
 	void Mqtt::open() {
-		const String topic = channel + "/+";
 		const String will = "offline/" + channel;   // the broker publishes it when the connection is lost
 
 		if (client.connect(device_manager.get_mac_address().c_str(), MQTT_USERNAME, MQTT_PASSWORD, will.c_str(), 0, false, "")
-			&& client.subscribe(topic.c_str())) {
-			log_i("MQTT subscribed to %s", topic.c_str());
+			&& client.subscribe(channel.c_str())) {
+			log_i("MQTT subscribed to %s", channel.c_str());
 			wait_ms = 0;   // a later drop is retried at once
 			subscribed = true;
 			client.publish(("online/" + channel).c_str(), "");
@@ -107,21 +105,14 @@ namespace net {
 	}
 
 	void Mqtt::on_message(char* topic, uint8_t* payload, unsigned int length) {
-		// The topic is "<channel>/<device id>".
-		const char* id = strrchr(topic, '/');
-		IDevice* device = id ? device_manager.get_device(strtoull(id + 1, nullptr, 10)) : nullptr;
-		if (!device) {
-			log_w("MQTT %s: no such device", topic);
-			return;
-		}
-
 		JsonDocument doc;
 		if (deserializeJson(doc, payload, length) != DeserializationError::Ok) {
 			log_w("MQTT %s: not JSON", topic);
 			return;
 		}
 
-		device->from_json(doc["state"].as<JsonObjectConst>());
+		// {"state": {"<device id>": {...}, ...}}: every device the server changed at once, applied together
+		device_manager.apply_state(doc["state"].as<JsonObjectConst>());
 	}
 
 	// ---------------------------------------------------------------- callbacks

@@ -13,8 +13,9 @@ namespace net {
  * @brief Receives state changes from the server over MQTT (TLS). Configured in env.h.
  *
  * Iam hands over the channel from every accepted /iam with connect(). The module
- * then subscribes to "<channel>/+": the server publishes {"state": {"brightness": 20, ...}}
- * to "<channel>/<device id>", which is applied to that device with IDevice::from_json().
+ * then subscribes to "<channel>": the server publishes {"state": {"<device id>": {"brightness": 20, ...}, ...}}
+ * there, one message for all the devices it changes at once, and each object is applied
+ * to its device with DeviceManager::apply_state(), so they all change together.
  *
  * A lost or failed broker connection is retried with the same channel after
  * MQTT_RETRY_MS, the wait doubling on each further failure up to MQTT_RETRY_MAX_MS.
@@ -25,7 +26,7 @@ namespace net {
  * once subscribed, and "offline/<channel>" when the connection is closed. When it
  * is lost instead, the broker publishes that same "offline/<channel>" as the
  * board's last will, once 1.5 x MQTT_KEEPALIVE (15 s) pass without a word from it.
- * publish_alive() sends "alive/<channel>". These topics lie outside "<channel>/+",
+ * publish_alive() sends "alive/<channel>". These topics differ from "<channel>",
  * so the board does not receive its own messages.
  *
  * on_connected fires once the broker connection is up and subscribed. on_disconnected

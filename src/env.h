@@ -17,9 +17,9 @@
 #define WIFI_BLINK_CODE_PAUSE_MS	1000			// error code: off before it repeats
 #define WIFI_CODE_NO_CERTIFICATE	2				// error code (blinks): no device certificate, set it in the setup portal
 #define WIFI_CONNECT_TIMEOUT_MS		15000			// upper bound per credential (absent networks are skipped much sooner)
-#define WIFI_CONNECT_ATTEMPTS		2				// tries per credential when the AP answers but the join fails
+#define WIFI_CONNECT_ATTEMPTS		5				// tries per credential when the AP answers but the join fails (a fast AUTH_FAIL right after a restart is common)
 #define WIFI_PREFER_LAST_GOOD		1				// 1: start with the network that worked last, 0: always primary -> backups
-#define WIFI_RETRY_MS				10000			// wait before retrying after all fail
+#define WIFI_RETRY_MS				3000			// wait before retrying after all fail
 #define WIFI_AP_PREFIX				DEVICE_MANUFACTURER	// AP + LAN hostname prefix (a MAC suffix is appended)
 
 #define NETWORK_TASK_STACK			8192			// bytes; the setup portal's web server needs most of it

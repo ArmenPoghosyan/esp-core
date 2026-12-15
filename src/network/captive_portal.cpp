@@ -4,6 +4,7 @@
 #include <mbedtls/pk.h>
 #include <mbedtls/x509_crt.h>
 
+#include "dht/dht11_sensor.h"
 #include "led_strip/led_strip.h"
 #include "network/dns.h"
 #include "network/http.h"
@@ -75,6 +76,10 @@ namespace {
 		return ILEDStrip::total() > 1 ? "LED Strip " + String(index + 1) : String(F("LED Strip"));
 	}
 
+	String dht_name(uint8_t index) {
+		return DHT11Sensor::total() > 1 ? "Temperature Sensor " + String(index + 1) : String(F("Temperature Sensor"));
+	}
+
 }
 
 namespace net {
@@ -100,6 +105,9 @@ namespace net {
 
 			server.on("/led_strip", HTTP_GET, [this]() { handle_led_strip_page(); });
 			server.on("/led_strip", HTTP_POST, [this]() { handle_led_strip(); });
+
+			server.on("/dht", HTTP_GET, [this]() { handle_dht_page(); });
+			server.on("/dht", HTTP_POST, [this]() { handle_dht(); });
 
 			server.on("/connect", HTTP_POST, [this]() { handle_finish(); });
 
@@ -161,6 +169,19 @@ namespace net {
 				html += F(" &middot; ");
 				html += led_strip_store.get_count(i);
 				html += F(" LEDs</span>");
+			}
+			html += F("</a>");
+		}
+
+		for (uint8_t i = 0; i < DHT11Sensor::total(); i++) {
+			html += "<a class=item href='/dht?i=" + String(i) + "'><b>" + dht_name(i) + "</b>";
+			const uint8_t pin = dht_store.get_pin(i);
+			if (pin == DHTStore::NO_PIN) {
+				html += F("<span class='badge missing'>No pin</span>");
+			} else {
+				html += F("<span class=value>Pin ");
+				html += pin;
+				html += F("</span>");
 			}
 			html += F("</a>");
 		}
@@ -251,6 +272,38 @@ namespace net {
 		server.send(error.isEmpty() ? 200 : 400, "text/html", html);
 	}
 
+	void CaptivePortal::handle_dht_page() {
+		const long index = server.arg("i").toInt();
+		if (!server.hasArg("i") || index < 0 || index >= DHT11Sensor::total()) {
+			redirect("/");
+			return;
+		}
+
+		send_dht_page(index);
+	}
+
+	void CaptivePortal::send_dht_page(uint8_t index, const String& error) {
+		String html = page_start(dht_name(index), true);
+
+		if (!error.isEmpty()) {
+			html += "<p class=error>" + error + "</p>";
+		}
+
+		html += F("<form method=POST action=/dht><input type=hidden name=i value=");
+		html += index;
+		html += F("><h3>Data pin</h3><input name=pin type=number min=0 max=48 required placeholder='GPIO number, e.g. 4'");
+		const uint8_t pin = dht_store.get_pin(index);
+		if (pin != DHTStore::NO_PIN) {
+			html += F(" value=");
+			html += pin;
+		}
+		html += F("><button>Save</button></form>"
+			"<p class=note>The pin the DHT11's data line is wired to. "
+			"Changes apply once the device restarts: press Done &amp; Connect on the setup page.</p>");
+
+		server.send(error.isEmpty() ? 200 : 400, "text/html", html);
+	}
+
 	// ---------------------------------------------------------------- forms
 
 	void CaptivePortal::handle_add() {
@@ -302,11 +355,10 @@ namespace net {
 			send_led_strip_page(index, "Pin " + String(pin) + " can't drive a strip.");
 			return;
 		}
-		for (uint8_t other = 0; other < ILEDStrip::total(); other++) {
-			if (other != index && led_strip_store.get_pin(other) == pin) {
-				send_led_strip_page(index, "Pin " + String(pin) + " is taken by " + strip_name(other) + ".");
-				return;
-			}
+		const String owner = pin_owner(pin, strip_name(index));
+		if (!owner.isEmpty()) {
+			send_led_strip_page(index, "Pin " + String(pin) + " is taken by " + owner + ".");
+			return;
 		}
 		if (count < 1 || count > LEDStripStore::MAX_COUNT) {
 			send_led_strip_page(index, "The LED count goes from 1 to " + String(LEDStripStore::MAX_COUNT) + ".");
@@ -318,7 +370,30 @@ namespace net {
 		redirect("/led_strip?i=" + String(index));
 	}
 
-	// Restarts the board, so every setting applies: a strip's pin and LED count are only read at start.
+	void CaptivePortal::handle_dht() {
+		const long index = server.arg("i").toInt();
+		if (!server.hasArg("i") || index < 0 || index >= DHT11Sensor::total()) {
+			redirect("/");
+			return;
+		}
+
+		// A strip's pins suit it too: the DHT11's data line is driven as well as read
+		const long pin = server.arg("pin").toInt();
+		if (pin < 0 || pin > UINT8_MAX || !ILEDStrip::usable_pin(pin)) {
+			send_dht_page(index, "Pin " + String(pin) + " can't be used.");
+			return;
+		}
+		const String owner = pin_owner(pin, dht_name(index));
+		if (!owner.isEmpty()) {
+			send_dht_page(index, "Pin " + String(pin) + " is taken by " + owner + ".");
+			return;
+		}
+
+		dht_store.set_pin(index, pin);
+		redirect("/dht?i=" + String(index));
+	}
+
+	// Restarts the board, so every setting applies: a strip's pin and LED count, and a sensor's pin, are only read at start.
 	void CaptivePortal::handle_finish() {
 		server.send(200, "text/html", F(
 			"<!doctype html><meta name=viewport content='width=device-width,initial-scale=1'>"
@@ -327,6 +402,20 @@ namespace net {
 
 		delay(500);   // lets the page reach the browser first
 		ESP.restart();
+	}
+
+	String CaptivePortal::pin_owner(uint8_t pin, const String& except) const {
+		for (uint8_t i = 0; i < ILEDStrip::total(); i++) {
+			if (led_strip_store.get_pin(i) == pin && strip_name(i) != except) {
+				return strip_name(i);
+			}
+		}
+		for (uint8_t i = 0; i < DHT11Sensor::total(); i++) {
+			if (dht_store.get_pin(i) == pin && dht_name(i) != except) {
+				return dht_name(i);
+			}
+		}
+		return String();
 	}
 
 	void CaptivePortal::redirect(const String& path) {

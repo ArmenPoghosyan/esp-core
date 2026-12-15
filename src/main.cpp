@@ -1,19 +1,22 @@
 #include "includes.h"
 
-#include "device/type/switch.h"
+#include "device/type/light.h"
+#include "device/type/sensor.h"
+#include "led_strip/led_strip.h"
 
-SimpleSwitch switch1("Switch 1");
-SimpleSwitch switch2("Switch 2");
-SimpleSwitch switch3("Switch 3");
-SimpleSwitch switch4("Switch 4");
+LEDStrip<WS2812B> led_strip;
+ColorDimmableModesLight light("Light");
+TemperatureHumiditySensor climate("Climate");
+DHT11Sensor dht;
 
 void setup()
 {
-	switch1.attach_to_relay(32);
-	switch2.attach_to_relay(33);
-	switch3.attach_to_relay(25);
-	switch4.attach_to_relay(26);
+	light.attach_to_led_strip(led_strip);
+	led_strip.begin();
 
+	climate.attach_to_dht(dht).report_every(30);
+
+	dht.begin();
 	network.begin();
 }
 

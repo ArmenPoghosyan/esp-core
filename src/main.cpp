@@ -1,21 +1,26 @@
 #include "includes.h"
 
-// #include "device/type/light.h"
-// #include "device/type/sensor.h"
-// #include "dht/dht11_sensor.h"
+#include "device/type/light.h"
+#include "device/type/sensor.h"
 #include "led_strip/led_strip.h"
+#include "dht/dht11_sensor.h"
 
-/**
- * @brief Runs once at boot: starts the network task, which joins Wi-Fi and reports to the server.
- */
+LEDStrip<WS2812B> led_strip;
+ColorDimmableModesLight light("Light");
+TemperatureHumiditySensor climate("Climate");
+DHT11Sensor dht;
+
 void setup()
 {
+	light.attach_to_led_strip(led_strip);
+	led_strip.begin();
+
+	climate.attach_to_dht(dht).report_every(30);
+
+	dht.begin();
 	network.begin();
 }
 
-/**
- * @brief Runs over and over in the Arduino loop task; empty, as the network runs in a task of its own.
- */
 void loop()
 {
 	//

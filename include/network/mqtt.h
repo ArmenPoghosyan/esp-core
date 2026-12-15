@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Arduino.h>
+#include <ArduinoJson.h>
 #include <PubSubClient.h>
 #include <WiFiClientSecure.h>
 
@@ -38,10 +39,17 @@ namespace net {
  * comes one interval after connecting, since /iam has just sent the state. These
  * topics differ from "<channel>", so the board does not receive its own messages.
  *
+ * The server also sends commands on "<channel>": {"command": "ping|status|restart", "id": "<id>"}.
+ * Each is answered with the id, which tells the answer apart from the board's other
+ * messages on that topic: ping on "alive/<channel>" with {"id": "<id>"}; status on
+ * "status/<channel>" with {"id": "<id>", "status": {"ssid": "...", "rssi": -60,
+ * "temperature": 41.5, "uptime": 3600}}; restart on "offline/<channel>" with {"id": "<id>"},
+ * after which the board disconnects and restarts.
+ *
  * The board logs in with the username and password /iam issued with the channel,
  * and the channel as its client id. The broker (Mosquitto's dynamic security
  * plugin) accepts that login only with that client id, and lets it subscribe
- * only to "<client id>" and publish only to "alive|online|offline|report/<client id>":
+ * only to "<client id>" and publish only to "alive|online|offline|report|status/<client id>":
  * a board reaches its own channel and no other. Nothing in the firmware is a
  * broker secret: the login comes over the certificate-checked /iam.
  *
@@ -124,15 +132,57 @@ class Mqtt {
 	void close();
 
 	/**
-	 * @brief Applies a message from "<channel>" with DeviceManager::apply_state().
+	 * @brief Takes a message from "<channel>": runs a command, or applies a state change
+	 *        with DeviceManager::apply_state().
 	 *
-	 * The message is {"state": {"<device id>": {...}, ...}}: every device the server changed
-	 * at once, applied together.
+	 * A command is {"command": "...", "id": "<id>"}: see run_command(). A state change is
+	 * {"state": {"<device id>": {...}, ...}}: every device the server changed at once, applied together.
 	 * @param topic The topic it came on.
 	 * @param payload The message, JSON.
 	 * @param length The message's length, in bytes.
 	 */
 	void on_message(char* topic, uint8_t* payload, unsigned int length);
+
+	/**
+	 * @brief Runs a command from the server: ping, status or restart.
+	 * @param command The command's name; an unknown one is logged and ignored.
+	 * @param id The command's id, sent back with the answer.
+	 */
+	void run_command(const char* command, const char* id);
+
+	/**
+	 * @brief Answers a ping: publishes {"id": "<id>"} to "alive/<channel>".
+	 * @param id The command's id.
+	 */
+	void answer_ping(const char* id);
+
+	/**
+	 * @brief Answers a status request: publishes the board's Wi-Fi network, signal strength,
+	 *        chip temperature and uptime to "status/<channel>".
+	 *
+	 * The answer is {"id": "<id>", "status": {"ssid": "...", "rssi": -60, "temperature": 41.5, "uptime": 3600}}:
+	 * rssi in dBm, temperature in °C to one decimal, uptime in s. A chip without a temperature
+	 * sensor (the ESP32's was dropped from the chip) sends no temperature.
+	 * @param id The command's id.
+	 */
+	void answer_status(const char* id);
+
+	/**
+	 * @brief Answers a restart: publishes {"id": "<id>"} to "offline/<channel>", disconnects
+	 *        and restarts the board. Does not return.
+	 *
+	 * The clean disconnect makes the broker drop the last will, so the answer is the board's
+	 * only "offline/<channel>". It waits RESTART_DELAY_MS for the messages to leave first.
+	 * @param id The command's id.
+	 */
+	void restart(const char* id);
+
+	/**
+	 * @brief Publishes a command's answer to "<topic>/<channel>".
+	 * @param topic The topic before "/<channel>": alive, status or offline.
+	 * @param answer The answer, with the command's id.
+	 */
+	void publish_answer(const char* topic, const JsonDocument& answer);
 
 	/**
 	 * @brief Publishes the state of every device whose report is due to "report/<channel>".
@@ -159,6 +209,9 @@ class Mqtt {
 	 * callback runs from a copy, as it may register more.
 	 */
 	void fire_disconnected();
+
+	/** @brief How long restart() waits for its answer and the disconnect to leave before restarting, in ms. */
+	static constexpr uint32_t RESTART_DELAY_MS = 500;
 
 	/** @brief The TLS connection to the broker, checked against the Mozilla root-CA bundle. */
 	WiFiClientSecure secure;

@@ -1,8 +1,12 @@
 #include "network/mqtt.h"
 
-#include <ArduinoJson.h>
+#include <WiFi.h>
+#include <esp_timer.h>
+#include <soc/soc_caps.h>
 
 #include <algorithm>
+#include <cmath>
+#include <cstring>
 
 #include "device/device.h"
 #include "device/manager.h"
@@ -119,7 +123,67 @@ namespace net {
 			return;
 		}
 
+		const char* command = doc["command"];
+		if (command) {
+			run_command(command, doc["id"] | "");
+			return;
+		}
+
 		device_manager.apply_state(doc["state"].as<JsonObjectConst>());
+	}
+
+	void Mqtt::run_command(const char* command, const char* id) {
+		log_i("MQTT command %s", command);
+
+		if (strcmp(command, "ping") == 0) {
+			answer_ping(id);
+		} else if (strcmp(command, "status") == 0) {
+			answer_status(id);
+		} else if (strcmp(command, "restart") == 0) {
+			restart(id);
+		} else {
+			log_w("MQTT: unknown command %s", command);
+		}
+	}
+
+	void Mqtt::answer_ping(const char* id) {
+		JsonDocument answer;
+		answer["id"] = id;
+		publish_answer("alive", answer);
+	}
+
+	void Mqtt::answer_status(const char* id) {
+		JsonDocument answer;
+		answer["id"] = id;
+
+		JsonObject status = answer["status"].to<JsonObject>();
+		status["ssid"] = WiFi.SSID();
+		status["rssi"] = WiFi.RSSI();
+		#if SOC_TEMP_SENSOR_SUPPORTED
+		status["temperature"] = std::round(temperatureRead() * 10) / 10;
+		#endif
+		status["uptime"] = static_cast<uint32_t>(esp_timer_get_time() / 1000000);
+
+		publish_answer("status", answer);
+	}
+
+	void Mqtt::restart(const char* id) {
+		JsonDocument answer;
+		answer["id"] = id;
+		publish_answer("offline", answer);
+
+		client.disconnect();
+		delay(RESTART_DELAY_MS);
+		ESP.restart();
+	}
+
+	void Mqtt::publish_answer(const char* topic, const JsonDocument& answer) {
+		String payload;
+		serializeJson(answer, payload);
+
+		if (!client.publish((String(topic) + "/" + channel).c_str(), payload.c_str())) {
+			log_e("answer on %s not sent", topic);
+		}
 	}
 
 	void Mqtt::send_reports() {

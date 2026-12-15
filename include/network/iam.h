@@ -7,17 +7,26 @@
 
 namespace net {
 
-/** What an accepted /iam issues for MQTT: a new channel, and the broker login that goes with it. */
+/**
+ * @brief What an accepted /iam issues for MQTT: a new channel, and the broker login
+ *        that goes with it.
+ */
 struct MqttLogin {
+	/** @brief The channel: the board's client id and the topic it subscribes to. */
 	String channel;
+
+	/** @brief The broker username. */
 	String username;
-	String password;   // the broker accepts it only with `channel` as the client id
+
+	/** @brief The broker password. The broker accepts it only with `channel` as the client id. */
+	String password;
 };
 
 /**
- * @brief Introduces the device to the server: POST SERVER_URL/iam with
+ * @brief Introduces the board to the server: POST SERVER_URL/iam with
  *        device_manager.to_json(), on every Wi-Fi connect and reconnect.
- *        Configured in env.h.
+ *
+ * Configured in env.h.
  *
  * The server answers {"status": true, "state": {"<device id>": {...}, ...}, "channel": "...",
  * "mqtt": {"username": "...", "password": "..."}}. The state is applied with
@@ -40,21 +49,57 @@ struct MqttLogin {
  */
 class Iam {
 	public:
-	void begin();   // call once; Network::begin() does in Wi-Fi mode
+	/**
+	 * @brief Listens for Wi-Fi connects, each of which makes /iam due at once.
+	 *
+	 * Call once. Network::begin() calls it in Wi-Fi mode.
+	 */
+	void begin();
+
+	/**
+	 * @brief Sends /iam while it is due and its wait is over, or reports alive once
+	 *        IAM_ALIVE_MS have passed since the server last heard from the board.
+	 *
+	 * Called by Network::loop() in the network task. Does nothing while Wi-Fi is not
+	 * connected.
+	 */
 	void loop();
 
-	/** The server accepted /iam: the devices' state is sent, and `login` is the MQTT channel and login it issued. */
+	/**
+	 * @brief Registers a callback for every accepted /iam.
+	 * @param callback Called in the network task, after the server's state is applied to
+	 *                 the devices, with the MQTT channel and broker login the server issued.
+	 */
 	void on_accepted(std::function<void(const MqttLogin& login)> callback);
 
 	private:
-	void send_alive();   // report alive over MQTT and restart the interval
-	void fire_accepted(const MqttLogin& login);   // runs the on_accepted callbacks
+	/**
+	 * @brief Reports alive over MQTT and restarts the interval, whether or not it was sent.
+	 */
+	void send_alive();
 
+	/**
+	 * @brief Runs the on_accepted() callbacks.
+	 *
+	 * Each callback runs from a copy, as it may register more.
+	 * @param login The MQTT channel and broker login the server issued.
+	 */
+	void fire_accepted(const MqttLogin& login);
+
+	/** @brief The on_accepted() callbacks. */
 	std::vector<std::function<void(const MqttLogin&)>> accepted_callbacks;
-	bool pending = false;           // the server has not yet accepted /iam for this connection
+
+	/** @brief The server has not yet accepted /iam for this connection. */
+	bool pending = false;
+
+	/** @brief When the last /iam failed, in ms since boot. */
 	unsigned long last_try_ms = 0;
-	unsigned long wait_ms = 0;      // before the next try, 0 = at once
-	unsigned long alive_ms = 0;     // when the server last heard from us: accepted /iam or alive sent
+
+	/** @brief The wait before the next try, in ms; 0 = at once. */
+	unsigned long wait_ms = 0;
+
+	/** @brief When the server last heard from the board, in ms since boot: an accepted /iam or an alive sent. */
+	unsigned long alive_ms = 0;
 };
 
 }

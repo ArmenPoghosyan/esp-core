@@ -11,7 +11,7 @@
 #include "network/network.h"
 #include "network/wifi.h"
 
-// The Mozilla root-CA bundle, as in http.cpp: the broker's certificate is verified like any HTTPS server's.
+/** @brief The Mozilla root-CA bundle, as in http.cpp: the broker's certificate is checked like any HTTPS server's. */
 extern const uint8_t ca_cert_bundle[] asm("x509_crt_bundle");
 
 namespace net {
@@ -31,7 +31,7 @@ namespace net {
 
 		// Both fire in the network task, like loop(), so no locking is needed.
 		network.wifi().on_disconnected([this]() { close(); });
-		network.iam().on_accepted([this](const MqttLogin& login) { connect(login); });   // a new channel and login with every /iam
+		network.iam().on_accepted([this](const MqttLogin& login) { connect(login); });
 	}
 
 	void Mqtt::loop() {
@@ -40,7 +40,7 @@ namespace net {
 		}
 
 		if (client.connected()) {
-			client.loop();   // delivers messages to on_message() and keeps the connection alive
+			client.loop();
 			send_reports();
 			return;
 		}
@@ -49,7 +49,8 @@ namespace net {
 			log_w("MQTT connection lost (state %d)", client.state());
 			subscribed = false;
 			fire_disconnected();
-			return;   // a callback may have changed the channel: look again next time
+			// A callback may have changed the channel: look again next time.
+			return;
 		}
 
 		if (millis() - last_try_ms >= wait_ms) {
@@ -58,7 +59,7 @@ namespace net {
 	}
 
 	void Mqtt::connect(const MqttLogin& login) {
-		close();   // the server no longer publishes to the previous channel
+		close();
 		channel = login.channel;
 		username = login.username;
 		password = login.password;
@@ -70,22 +71,21 @@ namespace net {
 	}
 
 	void Mqtt::open() {
-		const String will = "offline/" + channel;   // the broker publishes it when the connection is lost
+		const String will = "offline/" + channel;
 
-		// The channel is the client id: the broker accepts the login only with it, and only for the topics named after it
 		if (client.connect(channel.c_str(), username.c_str(), password.c_str(), will.c_str(), 0, false, "")
 			&& client.subscribe(channel.c_str())) {
 			log_i("MQTT subscribed to %s", channel.c_str());
-			wait_ms = 0;   // a later drop is retried at once
+			wait_ms = 0;
 			subscribed = true;
-			reported_ms.clear();   // the reports' intervals start over with the connection
+			reported_ms.clear();
 			client.publish(("online/" + channel).c_str(), "");
 			fire_connected();
 			return;
 		}
 
 		const int state = client.state();
-		client.disconnect();   // connected but not subscribed is no use: start over next time
+		client.disconnect();
 
 		last_try_ms = millis();
 		wait_ms = wait_ms ? std::min<unsigned long>(wait_ms * 2, MQTT_RETRY_MAX_MS) : MQTT_RETRY_MS;
@@ -119,7 +119,6 @@ namespace net {
 			return;
 		}
 
-		// {"state": {"<device id>": {...}, ...}}: every device the server changed at once, applied together
 		device_manager.apply_state(doc["state"].as<JsonObjectConst>());
 	}
 
@@ -137,15 +136,14 @@ namespace net {
 
 			const auto last = reported_ms.find(&device);
 			if (last == reported_ms.end()) {
-				reported_ms[&device] = millis();   // the first interval starts now: /iam has just sent the state
+				reported_ms[&device] = millis();
 				continue;
 			}
 			if (millis() - last->second < interval_s * 1000UL) {
 				continue;
 			}
-			last->second = millis();   // a failed report is not retried early: the next one is due anyway
+			last->second = millis();
 
-			// {"state": {...}} as the device writes it, moved under its id
 			JsonDocument written;
 			device.to_json(written.to<JsonObject>(), JSON_DEVICE_STATE);
 
@@ -163,8 +161,6 @@ namespace net {
 		}
 	}
 
-	// ---------------------------------------------------------------- callbacks
-
 	void Mqtt::on_connected(std::function<void()> callback) {
 		connected_callbacks.push_back(std::move(callback));
 	}
@@ -173,17 +169,16 @@ namespace net {
 		disconnected_callbacks.push_back(std::move(callback));
 	}
 
-	// Both are called after the state change is complete, so a callback sees the new state.
 	void Mqtt::fire_connected() {
 		for (size_t i = 0; i < connected_callbacks.size(); i++) {
-			const std::function<void()> callback = connected_callbacks[i];   // a copy: it may register more
+			const std::function<void()> callback = connected_callbacks[i];
 			callback();
 		}
 	}
 
 	void Mqtt::fire_disconnected() {
 		for (size_t i = 0; i < disconnected_callbacks.size(); i++) {
-			const std::function<void()> callback = disconnected_callbacks[i];   // a copy: it may register more
+			const std::function<void()> callback = disconnected_callbacks[i];
 			callback();
 		}
 	}

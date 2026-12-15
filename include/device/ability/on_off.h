@@ -2,10 +2,17 @@
 
 #include "device/ability.h"
 
+/**
+ * @brief Whether a device is on. It starts off.
+ */
 class OnOff : public Ability<AbilityType::ON_OFF, bool> {
 	public:
+	/**
+	 * @brief Creates the ability, named "on_off", off, and registers it with its device.
+	 * @param device The device it belongs to.
+	 */
 	explicit OnOff(IDevice* device) : Ability(device, false, "on_off") {
-		// On/Off defaults to off.
+		//
 	}
 
 	/**
@@ -23,15 +30,15 @@ class OnOff : public Ability<AbilityType::ON_OFF, bool> {
 	}
 
 	/**
-	 * @brief Checks if the device is currently on.
-	 * @return true if the device is on, false otherwise.
+	 * @brief Checks whether the device is on.
+	 * @return true when it is on.
 	 */
 	bool is_on() const {
 		return get_state();
 	}
 
 	/**
-	 * @brief Toggles the device state between on and off.
+	 * @brief Turns the device off when it is on, and on when it is off.
 	 */
 	void toggle_on_off() {
 		set_state(!get_state());

@@ -4,9 +4,12 @@
 #include <WiFiClient.h>
 #include <WiFiClientSecure.h>
 
-// Full Mozilla root-CA bundle embedded in the ESP-IDF mbedTLS build
-// (CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_FULL). Lets us verify any standard
-// HTTPS server automatically, with no certificate files to ship.
+/**
+ * @brief The full Mozilla root-CA bundle built into ESP-IDF's mbedTLS
+ *        (CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_FULL).
+ *
+ * It verifies any standard HTTPS server, with no certificate files to ship.
+ */
 extern const uint8_t ca_cert_bundle[] asm("x509_crt_bundle");
 
 namespace net {
@@ -51,9 +54,9 @@ HttpResponse Http::request(const char* method, const String& url, const String* 
 	bool began;
 	if (url.startsWith("https:")) {
 		if (ca_cert) {
-			secure.setCACert(ca_cert);                  // pinned single root CA
+			secure.setCACert(ca_cert);
 		} else {
-			secure.setCACertBundle(ca_cert_bundle);     // verify against Mozilla roots
+			secure.setCACertBundle(ca_cert_bundle);
 		}
 		if (!client_crt.isEmpty() && !client_key.isEmpty()) {
 			secure.setCertificate(client_crt.c_str());
@@ -65,7 +68,7 @@ HttpResponse Http::request(const char* method, const String& url, const String* 
 	}
 
 	if (!began) {
-		response.status = -1;   // malformed URL / could not init
+		response.status = -1;
 		return response;
 	}
 

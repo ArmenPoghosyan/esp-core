@@ -10,13 +10,22 @@
 #include <utility>
 
 namespace {
+	/**
+	 * @brief Computes a power of ten, at compile time.
+	 * @param exponent The power, from 0.
+	 * @return 10 to the power of `exponent`.
+	 */
 	constexpr uint64_t power_of_ten(unsigned exponent) {
 		return exponent == 0 ? 1 : 10 * power_of_ten(exponent - 1);
 	}
 
 	static_assert(DEVICE_ID_LENGTH >= 1 && DEVICE_ID_LENGTH <= 19, "DEVICE_ID_LENGTH must be 1 to 19 digits to fit a uint64_t");
+
+	/** @brief The smallest id: the smallest number of DEVICE_ID_LENGTH digits. */
 	constexpr uint64_t ID_MIN = power_of_ten(DEVICE_ID_LENGTH - 1);
-	constexpr uint64_t ID_COUNT = 9 * ID_MIN;   // how many distinct ids exist
+
+	/** @brief How many distinct ids exist: the numbers of DEVICE_ID_LENGTH digits. */
+	constexpr uint64_t ID_COUNT = 9 * ID_MIN;
 }
 
 IDevice::IDevice(DeviceType type, const char* name) : type(type), name(name) {
@@ -68,8 +77,6 @@ uint32_t IDevice::get_report_interval() const {
 }
 
 uint64_t IDevice::generate_id() const {
-	// FNV-1a over the MAC bytes and then the name. The MAC is the factory one
-	// (eFuse), so it never changes and no two chips share it.
 	const uint64_t mac = ESP.getEfuseMac();
 	uint64_t hash = 14695981039346656037ULL;
 	const auto mix = [&hash](uint8_t byte) { hash = (hash ^ byte) * 1099511628211ULL; };
@@ -91,7 +98,6 @@ void IDevice::register_ability(AbilityBase* ability) {
 	}
 
 	abilities.push_back(ability);
-	// DeviceManager::instance().notify_device_state_updated(*this, ability->get_type(), ability->get_state_value());
 }
 
 const std::vector<AbilityBase*>& IDevice::get_abilities() const {
@@ -120,7 +126,11 @@ void IDevice::notify_state_updated(AbilityType type, const StateValue& value) {
 }
 
 namespace {
-	// A StateValue into a JSON value: null when the ability has no value.
+	/**
+	 * @brief Writes a state into a JSON value.
+	 * @param json The JSON value to write into.
+	 * @param value The state: std::monostate, no value, is written as null.
+	 */
 	void state_to_json(JsonVariant json, const StateValue& value) {
 		std::visit([&json](const auto& v) {
 			if constexpr (std::is_same_v<std::decay_t<decltype(v)>, std::monostate>) {
@@ -134,7 +144,6 @@ namespace {
 
 void IDevice::to_json(JsonObject json, uint8_t flags) const {
 	if (flags & JSON_DEVICE_INFO) {
-		// json["id"] = id;
 		json["name"] = name;
 		json["type"] = static_cast<uint8_t>(type);
 		json["passive"] = passive;
@@ -170,7 +179,6 @@ bool IDevice::from_json(JsonObjectConst state) {
 	bool all_applied = true;
 
 	for (JsonPairConst item : state) {
-		// Only an ability this device has may be changed.
 		AbilityBase* target = nullptr;
 		for (AbilityBase* ability : abilities) {
 			if (strcmp(ability->get_name(), item.key().c_str()) == 0) {

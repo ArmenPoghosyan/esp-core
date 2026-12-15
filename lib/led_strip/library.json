@@ -1,0 +1,8 @@
+{
+	"name": "led_strip",
+	"version": "1.0.0",
+	"description": "Addressable LED strips with 100 effects, set up in the captive portal. Built only into programs that include led_strip/led_strip.h.",
+	"dependencies": {
+		"fastled/FastLED": "^3.10.10"
+	}
+}

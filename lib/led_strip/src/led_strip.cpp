@@ -1,56 +1,80 @@
 #include "led_strip/led_strip.h"
 
-#include <driver/gpio.h>
 #include <esp_system.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
 
-#include "led_strip/effects.h"
-#include "store/led_strip_store.h"
+#include "effects.h"
+#include "led_strip_section.h"
+#include "led_strip_store.h"
 
 namespace {
 
+	/** @brief The size of a slot's effect state, effects::VARS_BYTES, in 32-bit words. */
 	constexpr size_t VARS_WORDS = effects::VARS_BYTES / sizeof(uint32_t);
 
-	// Every strip, in the order they were declared: its place is its number in the
-	// captive portal. Built inside a function because strips are global objects of
-	// other files, which may be constructed before this file's globals.
+	/**
+	 * @brief Every declared strip, in the order of declaration: its number for the
+	 *        setup portal.
+	 *
+	 * Built inside a function because strips are global objects of other files,
+	 * which may be constructed before this file's globals.
+	 * @return The list of strips.
+	 */
 	std::vector<ILEDStrip*>& strips() {
 		static std::vector<ILEDStrip*> list;
 		return list;
 	}
 
-	// Held while a frame of every strip is drawn and shown, and while a strip joins,
-	// so FastLED never sends while it takes on a new strip.
+	/**
+	 * @brief Held while a frame of every strip is drawn and shown, and while a strip
+	 *        joins or leaves, so FastLED never sends while it takes on a new strip.
+	 */
 	SemaphoreHandle_t frame_lock = nullptr;
 
-	TaskHandle_t task = nullptr;   // draws every strip
+	/** @brief The task drawing every strip, once the first strip has begun. */
+	TaskHandle_t task = nullptr;
+
+	/** @brief Frames drawn a second, for every strip: set_fps(). */
 	uint8_t fps = 60;
 
-	// Holds the lock for as long as it lives.
+	/**
+	 * @brief Holds a lock for as long as it lives.
+	 */
 	class Locked {
 		public:
+		/**
+		 * @brief Takes the lock, waiting for as long as it takes.
+		 * @param lock The lock.
+		 */
 		explicit Locked(SemaphoreHandle_t lock) : lock(lock) {
 			xSemaphoreTake(lock, portMAX_DELAY);
 		}
+
+		/**
+		 * @brief Gives the lock back.
+		 */
 		~Locked() {
 			xSemaphoreGive(lock);
 		}
 
 		private:
+		/** @brief The lock it holds. */
 		SemaphoreHandle_t lock;
 	};
 
-	// 0-1 to 0-1, starting and ending gently (smoothstep).
+	/**
+	 * @brief Eases a fraction in and out (smoothstep), so it starts and ends gently.
+	 * @param p The fraction, 0-1.
+	 * @return The eased fraction, 0-1.
+	 */
 	float ease(float p) {
 		return p * p * (3 - 2 * p);
 	}
 
 }
-
-// ---------------------------------------------------------------- glide
 
 float ILEDStrip::Glide::at(uint32_t now) const {
 	const uint32_t elapsed = now - start;
@@ -76,10 +100,9 @@ void ILEDStrip::Glide::jump(float target) {
 	ms = 0;
 }
 
-// ---------------------------------------------------------------- lifecycle
-
 ILEDStrip::ILEDStrip() {
-	strips().push_back(this);   // before setup(): nothing else runs yet
+	static LEDStripSection section;
+	strips().push_back(this);
 	lock = xSemaphoreCreateMutex();
 	speed.jump(128);
 	mix.jump(255);
@@ -88,7 +111,7 @@ ILEDStrip::ILEDStrip() {
 
 ILEDStrip::~ILEDStrip() {
 	if (frame_lock) {
-		xSemaphoreTake(frame_lock, portMAX_DELAY);   // the task must not draw it any more
+		xSemaphoreTake(frame_lock, portMAX_DELAY);
 	}
 	strips().erase(std::remove(strips().begin(), strips().end(), this), strips().end());
 	if (frame_lock) {
@@ -112,24 +135,24 @@ void ILEDStrip::allocate(uint16_t leds_count) {
 	leds = new CRGB[count];
 	output = new CRGB[count];
 	fill_solid(leds, count, CRGB::Black);
-	fill_solid(output, count, CRGB::Black);   // dark until turned on
+	fill_solid(output, count, CRGB::Black);
 	for (Slot& slot : slots) {
 		slot.leds = new CRGB[count];
 		slot.bytes = new uint8_t[count * 2];
 		slot.vars = new uint32_t[VARS_WORDS];
-		start_effect(slot, slot.mode);   // keeps a mode set before begin()
+		start_effect(slot, slot.mode);
 	}
 }
 
 void ILEDStrip::begin() {
 	if (output) {
-		return;   // already begun
+		return;
 	}
 
 	const uint8_t index = std::find(strips().begin(), strips().end(), this) - strips().begin();
 	const LEDStripStore store;
 	const uint8_t pin = store.get_pin(index);
-	if (!usable_pin(pin)) {
+	if (pin == LEDStripStore::NO_PIN) {
 		log_w("LED strip %u has no pin: set one in the setup portal", index + 1);
 		return;
 	}
@@ -137,7 +160,8 @@ void ILEDStrip::begin() {
 	if (!frame_lock) {
 		frame_lock = xSemaphoreCreateMutex();
 		random16_set_seed(esp_random());
-		FastLED.setBrightness(255);   // every strip dims its own output
+		// Every strip dims its own output in draw(), so FastLED's brightness stays full.
+		FastLED.setBrightness(255);
 	}
 
 	{
@@ -151,7 +175,7 @@ void ILEDStrip::begin() {
 	}
 
 	if (task) {
-		xTaskNotifyGive(task);   // shows the new strip dark
+		xTaskNotifyGive(task);
 	} else {
 		xTaskCreate(&ILEDStrip::run, "strips", TASK_STACK, nullptr, TASK_PRIORITY, &task);
 	}
@@ -160,21 +184,6 @@ void ILEDStrip::begin() {
 uint8_t ILEDStrip::total() {
 	return strips().size();
 }
-
-bool ILEDStrip::usable_pin(uint8_t pin) {
-#if CONFIG_IDF_TARGET_ESP32S2
-	if ((pin >= 26 && pin <= 32) || pin == 19 || pin == 20) {
-		return false;   // the flash, and USB: the board's serial port
-	}
-#elif CONFIG_IDF_TARGET_ESP32
-	if (pin >= 6 && pin <= 11) {
-		return false;   // the flash
-	}
-#endif
-	return pin < GPIO_NUM_MAX && GPIO_IS_VALID_OUTPUT_GPIO(pin);
-}
-
-// ---------------------------------------------------------------- drawing
 
 void ILEDStrip::run(void*) {
 	TickType_t wake = xTaskGetTickCount();
@@ -185,15 +194,15 @@ void ILEDStrip::run(void*) {
 			Locked frame(frame_lock);
 			const uint32_t now = millis();
 			for (ILEDStrip* strip : strips()) {
-				if (strip->output) {   // begun
+				if (strip->output) {
 					dark = strip->draw(now) && dark;
 				}
 			}
-			FastLED.show();   // every strip at once: FastLED sends them together
+			FastLED.show();
 		}
 
 		if (dark) {
-			ulTaskNotifyTake(pdTRUE, portMAX_DELAY);   // every strip is dark: sleep until one is turned on
+			ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
 			wake = xTaskGetTickCount();
 			continue;
 		}
@@ -251,7 +260,7 @@ void ILEDStrip::start_effect(Slot& slot, uint8_t mode) {
 	slot.frozen = false;
 	slot.start = clock >> 16;
 	if (!slot.leds) {
-		return;   // before begin(): allocate() clears it
+		return;
 	}
 	fill_solid(slot.leds, count, CRGB::Black);
 	memset(slot.bytes, 0, count * 2);
@@ -261,8 +270,6 @@ void ILEDStrip::start_effect(Slot& slot, uint8_t mode) {
 uint32_t ILEDStrip::fade_ms(uint32_t now) const {
 	return (on || level.at(now) > 0) ? transition : 0;
 }
-
-// ---------------------------------------------------------------- on / off
 
 void ILEDStrip::turn_on() {
 	{
@@ -274,7 +281,7 @@ void ILEDStrip::turn_on() {
 		level.go(brightness, millis(), transition);
 	}
 	if (task) {
-		xTaskNotifyGive(task);   // wake it if it sleeps in the dark
+		xTaskNotifyGive(task);
 	}
 	fire_change(true);
 }
@@ -307,10 +314,8 @@ bool ILEDStrip::is_on() const {
 	return on;
 }
 
-// ---------------------------------------------------------------- settings
-
 void ILEDStrip::set_mode(uint8_t effect) {
-	uint8_t mode = 0;   // the effect's place in effects::list
+	uint8_t mode = 0;
 	while (mode < effects::total && effects::list[mode].id != effect) {
 		mode++;
 	}
@@ -326,19 +331,18 @@ void ILEDStrip::set_mode(uint8_t effect) {
 
 	const uint32_t now = millis();
 	const uint32_t ms = fade_ms(now);
-	if (ms == 0 || !leds) {   // nothing shows, or begin() has not run yet: nothing to crossfade
+	if (ms == 0 || !leds) {
 		start_effect(slots[current], mode);
 		mix.jump(255);
 		return;
 	}
 
 	if (mix.moving(now)) {
-		// Switching again mid-crossfade: what shows now becomes a still frame to fade out from.
 		Slot& out = slots[current ^ 1];
 		memcpy(out.leds, leds, count * sizeof(CRGB));
 		out.frozen = true;
 	} else {
-		current ^= 1;   // the current effect keeps running while it fades out
+		current ^= 1;
 	}
 
 	start_effect(slots[current], mode);
@@ -370,7 +374,7 @@ void ILEDStrip::set_brightness_percentage(uint8_t value) {
 void ILEDStrip::set_color(uint32_t value) {
 	Locked locked(lock);
 	const uint32_t now = millis();
-	color_from = blend(color_from, color_to, (uint8_t)color_mix.at(now));   // from what shows now
+	color_from = blend(color_from, color_to, (uint8_t)color_mix.at(now));
 	color_to = CRGB(value);
 	color_mix.jump(0);
 	color_mix.go(255, now, fade_ms(now));
@@ -387,20 +391,18 @@ void ILEDStrip::set_transition(uint16_t ms) {
 	transition = ms;
 }
 
-void ILEDStrip::set_fps(uint8_t value) {   // static: one task draws every strip
+void ILEDStrip::set_fps(uint8_t value) {
 	fps = std::max<uint8_t>(value, 1);
 }
-
-// ---------------------------------------------------------------- callbacks
 
 void ILEDStrip::on_change(std::function<void(bool)> callback) {
 	change_callbacks.push_back(std::move(callback));
 }
 
-// Called after the state has changed, so a callback sees the new state.
 void ILEDStrip::fire_change(bool value) {
 	for (size_t i = 0; i < change_callbacks.size(); i++) {
-		const std::function<void(bool)> callback = change_callbacks[i];   // a copy: it may register more
+		// A copy, as the callback may register more and so move the vector's items.
+		const std::function<void(bool)> callback = change_callbacks[i];
 		callback(value);
 	}
 }

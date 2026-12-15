@@ -10,7 +10,7 @@ LED::~LED() {
 }
 
 void LED::on() {
-	analogWrite(pin, brightness);   // PWM duty = brightness (255 = full on)
+	analogWrite(pin, brightness);
 	if (!state) {
 		state = true;
 		fire_change();
@@ -68,7 +68,6 @@ void LED::on_change(std::function<void(bool)> callback) {
 	change_callbacks.push_back(std::move(callback));
 }
 
-// Called after the state has changed, so a callback sees the new state.
 void LED::fire_change() {
 	for (const auto& callback : change_callbacks) {
 		callback(state);
@@ -97,9 +96,10 @@ void LED::blink_code(uint8_t count, unsigned long interval, unsigned long pause)
 	code_step = 0;
 	code_interval = interval;
 	code_pause = pause;
-	on();   // step 0: the first blink
+	on();
 
-	// One-shot: each step sets the LED and re-arms the timer for its own length.
+	// One-shot: each step re-arms it for its own length, as xTimerChangePeriod() also
+	// starts a stopped timer.
 	timer = xTimerCreate("LED Code Timer", pdMS_TO_TICKS(interval), pdFALSE, (void*)this, [](TimerHandle_t xTimer)
 		{
 			LED* led = (LED*)pvTimerGetTimerID(xTimer);
@@ -111,7 +111,7 @@ void LED::blink_code(uint8_t count, unsigned long interval, unsigned long pause)
 			led->code_step = (led->code_step + 1) % steps;
 			led->set(led->code_step % 2 == 0);
 
-			const bool last = led->code_step == steps - 1;   // the off step before the code repeats
+			const bool last = led->code_step == steps - 1;
 			xTimerChangePeriod(xTimer, pdMS_TO_TICKS(last ? led->code_pause : led->code_interval), 0);
 		}
 	);

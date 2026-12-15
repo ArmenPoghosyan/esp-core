@@ -4,15 +4,18 @@
 #include <mbedtls/pk.h>
 #include <mbedtls/x509_crt.h>
 
-#include "dht/dht11_sensor.h"
-#include "led_strip/led_strip.h"
 #include "network/dns.h"
 #include "network/http.h"
 #include "network/network.h"
 
 namespace {
 
-	// True when crt is a certificate and key is the private key that belongs to it, both PEM
+	/**
+	 * @brief Tells whether a certificate and a private key belong together.
+	 * @param crt The certificate, PEM.
+	 * @param key The private key, PEM.
+	 * @return true when crt is a certificate and key is the private key that belongs to it.
+	 */
 	bool is_matching_pair(const String& crt, const String& key) {
 		mbedtls_x509_crt cert;
 		mbedtls_pk_context pk;
@@ -30,8 +33,12 @@ namespace {
 		return matching;
 	}
 
-	// Every page starts the same: the style, then its heading. Pages other than
-	// the menu lead back to it.
+	/**
+	 * @brief Starts a page the way every page starts: the style, then its title and heading.
+	 * @param title The page's title and heading.
+	 * @param back Whether to lead back to the menu, as every page but the menu does.
+	 * @return The page's HTML so far.
+	 */
 	String page_start(const String& title, bool back) {
 		String html = F(
 			"<!doctype html><meta charset=utf-8>"
@@ -67,17 +74,13 @@ namespace {
 		return html;
 	}
 
+	/**
+	 * @brief Builds the certificate's status badge.
+	 * @param saved Whether a certificate is saved.
+	 * @return "OK" in green, or "Missing" in red, as HTML.
+	 */
 	const __FlashStringHelper* certificate_badge(bool saved) {
 		return saved ? F("<span class='badge ok'>OK</span>") : F("<span class='badge missing'>Missing</span>");
-	}
-
-	// Numbered only when the board has more than one
-	String strip_name(uint8_t index) {
-		return ILEDStrip::total() > 1 ? "LED Strip " + String(index + 1) : String(F("LED Strip"));
-	}
-
-	String dht_name(uint8_t index) {
-		return DHT11Sensor::total() > 1 ? "Temperature Sensor " + String(index + 1) : String(F("Temperature Sensor"));
 	}
 
 }
@@ -91,8 +94,8 @@ namespace net {
 
 		network.dns().start(WiFi.softAPIP());
 
-		// Register routes once — WebServer::on() appends handlers and never frees
-		// them, so re-registering on every captive cycle would leak.
+		// Routes are registered once: WebServer::on() appends handlers and never
+		// frees them, so registering them on every captive cycle would leak.
 		if (!routes_registered) {
 			server.on("/", [this]() { handle_root(); });
 
@@ -103,17 +106,17 @@ namespace net {
 			server.on("/certificate", HTTP_GET, [this]() { handle_certificate_page(); });
 			server.on("/certificate", HTTP_POST, [this]() { handle_certificate(); });
 
-			server.on("/led_strip", HTTP_GET, [this]() { handle_led_strip_page(); });
-			server.on("/led_strip", HTTP_POST, [this]() { handle_led_strip(); });
-
-			server.on("/dht", HTTP_GET, [this]() { handle_dht_page(); });
-			server.on("/dht", HTTP_POST, [this]() { handle_dht(); });
+			// Every module's section is registered by now, by a global object.
+			for (PortalSection* section : PortalSection::all()) {
+				server.on(section->get_path(), HTTP_GET, [this, section]() { handle_section_page(*section); });
+				server.on(section->get_path(), HTTP_POST, [this, section]() { handle_section(*section); });
+			}
 
 			server.on("/connect", HTTP_POST, [this]() { handle_finish(); });
 
-			// Any other URL (incl. OS connectivity probes like /generate_204,
-			// /hotspot-detect.html) gets redirected to the portal, which is what
-			// makes phones show "Sign in to network" and auto-open the page.
+			// Redirecting any other URL, OS connectivity probes such as /generate_204
+			// and /hotspot-detect.html too, is what makes phones show "Sign in to
+			// network" and open the page by themselves.
 			server.onNotFound([this]() { redirect_to_portal(); });
 
 			routes_registered = true;
@@ -143,8 +146,6 @@ namespace net {
 		return running;
 	}
 
-	// ---------------------------------------------------------------- pages
-
 	void CaptivePortal::handle_root() {
 		String html = page_start(F("Setup"), false);
 
@@ -158,32 +159,17 @@ namespace net {
 		html += certificate_badge(certificate_store.has_certificate());
 		html += F("</a>");
 
-		for (uint8_t i = 0; i < ILEDStrip::total(); i++) {
-			html += "<a class=item href='/led_strip?i=" + String(i) + "'><b>" + strip_name(i) + "</b>";
-			const uint8_t pin = led_strip_store.get_pin(i);
-			if (pin == LEDStripStore::NO_PIN) {
-				html += F("<span class='badge missing'>No pin</span>");
-			} else {
-				html += F("<span class=value>Pin ");
-				html += pin;
-				html += F(" &middot; ");
-				html += led_strip_store.get_count(i);
-				html += F(" LEDs</span>");
+		for (PortalSection* section : PortalSection::all()) {
+			for (uint8_t part = 0; part < section->total(); part++) {
+				html += "<a class=item href='" + String(section->get_path()) + "?i=" + String(part) + "'><b>" + section->name(part) + "</b>";
+				const String summary = section->summary(part);
+				if (summary.isEmpty()) {
+					html += F("<span class='badge missing'>Not set</span>");
+				} else {
+					html += "<span class=value>" + summary + "</span>";
+				}
+				html += F("</a>");
 			}
-			html += F("</a>");
-		}
-
-		for (uint8_t i = 0; i < DHT11Sensor::total(); i++) {
-			html += "<a class=item href='/dht?i=" + String(i) + "'><b>" + dht_name(i) + "</b>";
-			const uint8_t pin = dht_store.get_pin(i);
-			if (pin == DHTStore::NO_PIN) {
-				html += F("<span class='badge missing'>No pin</span>");
-			} else {
-				html += F("<span class=value>Pin ");
-				html += pin;
-				html += F("</span>");
-			}
-			html += F("</a>");
 		}
 
 		html += F("<form method=POST action=/connect style='margin-top:24px'><button>Done &amp; Connect</button></form>");
@@ -228,7 +214,6 @@ namespace net {
 			html += F("</p>");
 		}
 
-		// Never shown back: anyone who can open the portal could read the private key
 		html += F("<form method=POST action=/certificate>"
 			"<textarea name=crt rows=6 spellcheck=false placeholder='-----BEGIN CERTIFICATE-----'></textarea>"
 			"<textarea name=key rows=4 spellcheck=false placeholder='-----BEGIN PRIVATE KEY-----'></textarea>"
@@ -237,74 +222,30 @@ namespace net {
 		server.send(error ? 400 : 200, "text/html", html);
 	}
 
-	void CaptivePortal::handle_led_strip_page() {
-		const long index = server.arg("i").toInt();
-		if (!server.hasArg("i") || index < 0 || index >= ILEDStrip::total()) {
+	void CaptivePortal::handle_section_page(PortalSection& section) {
+		const long part = server.arg("i").toInt();
+		if (!server.hasArg("i") || part < 0 || part >= section.total()) {
 			redirect("/");
 			return;
 		}
 
-		send_led_strip_page(index);
+		send_section_page(section, part);
 	}
 
-	void CaptivePortal::send_led_strip_page(uint8_t index, const String& error) {
-		String html = page_start(strip_name(index), true);
+	void CaptivePortal::send_section_page(PortalSection& section, uint8_t part, const String& error) {
+		String html = page_start(section.name(part), true);
 
 		if (!error.isEmpty()) {
 			html += "<p class=error>" + error + "</p>";
 		}
 
-		html += F("<form method=POST action=/led_strip><input type=hidden name=i value=");
-		html += index;
-		html += F("><h3>Pin</h3><input name=pin type=number min=0 max=48 required placeholder='GPIO number, e.g. 16'");
-		const uint8_t pin = led_strip_store.get_pin(index);
-		if (pin != LEDStripStore::NO_PIN) {
-			html += F(" value=");
-			html += pin;
-		}
-		html += F("><h3>LED count</h3><input name=count type=number min=1 max=");
-		html += LEDStripStore::MAX_COUNT;
-		html += F(" required value=");
-		html += led_strip_store.get_count(index);
-		html += F("><button>Save</button></form>"
+		html += "<form method=POST action=" + String(section.get_path()) + "><input type=hidden name=i value=" + String(part) + ">";
+		html += section.fields(part);
+		html += F("<button>Save</button></form>"
 			"<p class=note>Changes apply once the device restarts: press Done &amp; Connect on the setup page.</p>");
 
 		server.send(error.isEmpty() ? 200 : 400, "text/html", html);
 	}
-
-	void CaptivePortal::handle_dht_page() {
-		const long index = server.arg("i").toInt();
-		if (!server.hasArg("i") || index < 0 || index >= DHT11Sensor::total()) {
-			redirect("/");
-			return;
-		}
-
-		send_dht_page(index);
-	}
-
-	void CaptivePortal::send_dht_page(uint8_t index, const String& error) {
-		String html = page_start(dht_name(index), true);
-
-		if (!error.isEmpty()) {
-			html += "<p class=error>" + error + "</p>";
-		}
-
-		html += F("<form method=POST action=/dht><input type=hidden name=i value=");
-		html += index;
-		html += F("><h3>Data pin</h3><input name=pin type=number min=0 max=48 required placeholder='GPIO number, e.g. 4'");
-		const uint8_t pin = dht_store.get_pin(index);
-		if (pin != DHTStore::NO_PIN) {
-			html += F(" value=");
-			html += pin;
-		}
-		html += F("><button>Save</button></form>"
-			"<p class=note>The pin the DHT11's data line is wired to. "
-			"Changes apply once the device restarts: press Done &amp; Connect on the setup page.</p>");
-
-		server.send(error.isEmpty() ? 200 : 400, "text/html", html);
-	}
-
-	// ---------------------------------------------------------------- forms
 
 	void CaptivePortal::handle_add() {
 		const String ssid = server.arg("ssid");
@@ -323,7 +264,7 @@ namespace net {
 	}
 
 	void CaptivePortal::handle_certificate() {
-		// Browsers end a textarea's lines with \r\n: keep the PEM as the files have it
+		// Browsers end a textarea's lines with \r\n: the PEM is kept as the files have it.
 		String crt = server.arg("crt");
 		String key = server.arg("key");
 		crt.replace("\r", "");
@@ -337,94 +278,41 @@ namespace net {
 		}
 
 		certificate_store.set_certificate(crt, key);
-		network.http().set_client_cert(crt, key);   // the next /iam already presents it
+		network.http().set_client_cert(crt, key);
 		redirect("/certificate");
 	}
 
-	void CaptivePortal::handle_led_strip() {
-		const long index = server.arg("i").toInt();
-		if (!server.hasArg("i") || index < 0 || index >= ILEDStrip::total()) {
+	void CaptivePortal::handle_section(PortalSection& section) {
+		const long part = server.arg("i").toInt();
+		if (!server.hasArg("i") || part < 0 || part >= section.total()) {
 			redirect("/");
 			return;
 		}
 
-		const long pin = server.arg("pin").toInt();
-		const long count = server.arg("count").toInt();
-
-		if (pin < 0 || pin > UINT8_MAX || !ILEDStrip::usable_pin(pin)) {
-			send_led_strip_page(index, "Pin " + String(pin) + " can't drive a strip.");
+		const String error = section.save(part, [this](const char* name) { return server.arg(name); });
+		if (!error.isEmpty()) {
+			send_section_page(section, part, error);
 			return;
 		}
-		const String owner = pin_owner(pin, strip_name(index));
-		if (!owner.isEmpty()) {
-			send_led_strip_page(index, "Pin " + String(pin) + " is taken by " + owner + ".");
-			return;
-		}
-		if (count < 1 || count > LEDStripStore::MAX_COUNT) {
-			send_led_strip_page(index, "The LED count goes from 1 to " + String(LEDStripStore::MAX_COUNT) + ".");
-			return;
-		}
-
-		led_strip_store.set_pin(index, pin);
-		led_strip_store.set_count(index, count);
-		redirect("/led_strip?i=" + String(index));
+		redirect(String(section.get_path()) + "?i=" + String(part));
 	}
 
-	void CaptivePortal::handle_dht() {
-		const long index = server.arg("i").toInt();
-		if (!server.hasArg("i") || index < 0 || index >= DHT11Sensor::total()) {
-			redirect("/");
-			return;
-		}
-
-		// A strip's pins suit it too: the DHT11's data line is driven as well as read
-		const long pin = server.arg("pin").toInt();
-		if (pin < 0 || pin > UINT8_MAX || !ILEDStrip::usable_pin(pin)) {
-			send_dht_page(index, "Pin " + String(pin) + " can't be used.");
-			return;
-		}
-		const String owner = pin_owner(pin, dht_name(index));
-		if (!owner.isEmpty()) {
-			send_dht_page(index, "Pin " + String(pin) + " is taken by " + owner + ".");
-			return;
-		}
-
-		dht_store.set_pin(index, pin);
-		redirect("/dht?i=" + String(index));
-	}
-
-	// Restarts the board, so every setting applies: a strip's pin and LED count, and a sensor's pin, are only read at start.
 	void CaptivePortal::handle_finish() {
 		server.send(200, "text/html", F(
 			"<!doctype html><meta name=viewport content='width=device-width,initial-scale=1'>"
 			"<body style='font-family:system-ui,sans-serif;text-align:center;margin-top:48px'>"
 			"<h2>Restarting&hellip;</h2><p>The device connects once it has started. You can close this page.</p>"));
 
-		delay(500);   // lets the page reach the browser first
+		delay(500);
 		ESP.restart();
-	}
-
-	String CaptivePortal::pin_owner(uint8_t pin, const String& except) const {
-		for (uint8_t i = 0; i < ILEDStrip::total(); i++) {
-			if (led_strip_store.get_pin(i) == pin && strip_name(i) != except) {
-				return strip_name(i);
-			}
-		}
-		for (uint8_t i = 0; i < DHT11Sensor::total(); i++) {
-			if (dht_store.get_pin(i) == pin && dht_name(i) != except) {
-				return dht_name(i);
-			}
-		}
-		return String();
 	}
 
 	void CaptivePortal::redirect(const String& path) {
 		server.sendHeader("Location", path);
-		server.send(303);   // See Other -> GET path
+		server.send(303);
 	}
 
 	void CaptivePortal::redirect_to_portal() {
-		// Absolute URL to the AP so probes (sent with a foreign Host header) land here.
 		server.sendHeader("Location", "http://" + WiFi.softAPIP().toString() + "/");
 		server.send(302, "text/plain", "");
 	}

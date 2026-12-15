@@ -39,7 +39,6 @@ net::Http& Network::http() {
 	if (!http_) {
 		http_ = std::unique_ptr<net::Http>(new net::Http());
 
-		// The board's identity, set in the captive portal. Without it the server refuses /iam.
 		const CertificateStore certificate;
 		if (certificate.has_certificate()) {
 			http_->set_client_cert(certificate.get_certificate(), certificate.get_key());
@@ -80,7 +79,7 @@ net::DeepSleep& Network::deep_sleep() {
 
 void Network::begin() {
 	if (task) {
-		return;   // already started
+		return;
 	}
 
 	#if DEVICE_MODE == DEVICE_MODE_WIFI
@@ -130,6 +129,6 @@ void Network::loop() {
 		mqtt_->loop();
 	}
 	if (deep_sleep_) {
-		deep_sleep_->loop();   // last: it may not return
+		deep_sleep_->loop();
 	}
 }

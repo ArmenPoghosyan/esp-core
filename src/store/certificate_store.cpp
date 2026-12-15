@@ -1,7 +1,10 @@
 #include "store/certificate_store.h"
 
 namespace {
+	/** @brief The NVS key of the certificate. */
 	constexpr const char* KEY_CRT = "crt";
+
+	/** @brief The NVS key of the certificate's private key. */
 	constexpr const char* KEY_KEY = "key";
 }
 

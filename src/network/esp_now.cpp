@@ -8,32 +8,66 @@
 namespace net {
 
 	namespace {
-		// Per-fragment header prepended to every ESP-NOW frame.
+		/**
+		 * @brief The header in front of every fragment's payload in an ESP-NOW frame.
+		 */
 		struct __attribute__((packed)) FragHeader {
+			/** @brief The message's id. */
 			uint32_t msg_id;
-			uint16_t total_len;   // whole message size
-			uint16_t index;       // this fragment's index
-			uint16_t count;       // total fragments
-			uint16_t len;         // this fragment's payload size
+
+			/** @brief The whole message's size, in bytes. */
+			uint16_t total_len;
+
+			/** @brief This fragment's index, from 0. */
+			uint16_t index;
+
+			/** @brief The number of fragments in the message. */
+			uint16_t count;
+
+			/** @brief This fragment's payload size, in bytes. */
+			uint16_t len;
 		};
 
-		constexpr size_t MAX_PAYLOAD = ESP_NOW_MAX_DATA_LEN - sizeof(FragHeader);   // 238 bytes
-		constexpr unsigned long SEND_TIMEOUT_MS = 50;    // no ACK within this = failed fragment
-		constexpr uint8_t MAX_RETRIES = 5;
-		constexpr unsigned long REASM_TIMEOUT_MS = 5000; // drop half-received messages after this
+		/** @brief A fragment's largest payload, in bytes: the 250-byte frame less the header, 238. */
+		constexpr size_t MAX_PAYLOAD = ESP_NOW_MAX_DATA_LEN - sizeof(FragHeader);
 
+		/** @brief How long a fragment waits for its ACK before it counts as failed, in ms. */
+		constexpr unsigned long SEND_TIMEOUT_MS = 50;
+
+		/** @brief How many times a failed fragment is resent before its message is dropped. */
+		constexpr uint8_t MAX_RETRIES = 5;
+
+		/** @brief How long a half-received message waits for its next fragment before it is dropped, in ms. */
+		constexpr unsigned long REASM_TIMEOUT_MS = 5000;
+
+		/** @brief EspNow::send_status while the fragment in flight waits for its ACK. */
 		constexpr int STATUS_PENDING = 0;
+
+		/** @brief EspNow::send_status once the peer ACKed the fragment. */
 		constexpr int STATUS_SUCCESS = 1;
+
+		/** @brief EspNow::send_status once the fragment failed: no ACK, or not sent at all. */
 		constexpr int STATUS_FAIL = 2;
 
-		// One completed message passed from the WiFi task to loop().
+		/**
+		 * @brief A complete message, passed from the Wi-Fi task to loop().
+		 */
 		struct Delivered {
+			/** @brief The sender's MAC address. */
 			uint8_t mac[6];
+
+			/** @brief The message. */
 			std::vector<uint8_t> data;
 		};
 
+		/** @brief The started EspNow, for ESP-NOW's static callbacks. */
 		EspNow* s_self = nullptr;
 
+		/**
+		 * @brief Packs a MAC address into a number, to key a map with.
+		 * @param mac The MAC address, 6 bytes.
+		 * @return The address as a number.
+		 */
 		uint64_t mac_to_key(const uint8_t* mac) {
 			uint64_t key = 0;
 			for (int i = 0; i < 6; i++) {
@@ -45,13 +79,12 @@ namespace net {
 
 	void EspNow::begin() {
 		if (delivered) {
-			return;   // already started
+			return;
 		}
 
 		s_self = this;
 		delivered = xQueueCreate(8, sizeof(Delivered*));
 
-		// ESP-NOW needs Wi-Fi started; leave an existing mode (set by the Wifi module) alone.
 		if (WiFi.getMode() == WIFI_MODE_NULL) {
 			WiFi.mode(WIFI_STA);
 		}
@@ -62,7 +95,6 @@ namespace net {
 	}
 
 	void EspNow::loop() {
-		// Deliver completed messages in the main task context.
 		Delivered* item = nullptr;
 		while (delivered && xQueueReceive(delivered, &item, 0) == pdTRUE) {
 			if (handler) {
@@ -71,7 +103,6 @@ namespace net {
 			delete item;
 		}
 
-		// Drive the outgoing transfer at the front of the queue (stop-and-wait).
 		if (outgoing.empty()) {
 			return;
 		}
@@ -82,12 +113,11 @@ namespace net {
 			return;
 		}
 
-		// Waiting for the send callback (or a timeout).
 		if (send_status == STATUS_PENDING) {
 			if (millis() - t.sent_ms < SEND_TIMEOUT_MS) {
 				return;
 			}
-			send_status = STATUS_FAIL;   // no ACK in time
+			send_status = STATUS_FAIL;
 		}
 
 		if (send_status == STATUS_SUCCESS) {
@@ -95,14 +125,13 @@ namespace net {
 			t.retries = 0;
 			t.index++;
 			if (t.index >= t.count) {
-				outgoing.erase(outgoing.begin());   // whole message delivered
+				outgoing.erase(outgoing.begin());
 			}
-		} else {   // STATUS_FAIL
+		} else {
 			t.in_flight = false;
 			if (++t.retries > MAX_RETRIES) {
-				outgoing.erase(outgoing.begin());   // give up on this message
+				outgoing.erase(outgoing.begin());
 			}
-			// otherwise the same fragment is resent next loop
 		}
 	}
 
@@ -145,7 +174,8 @@ namespace net {
 
 		esp_now_peer_info_t peer = {};
 		memcpy(peer.peer_addr, mac, 6);
-		peer.channel = 0;              // use the current Wi-Fi channel
+		// Channel 0 means the current Wi-Fi channel.
+		peer.channel = 0;
 		peer.ifidx = WIFI_IF_STA;
 		peer.encrypt = false;
 		esp_now_add_peer(&peer);
@@ -173,11 +203,11 @@ namespace net {
 		t.sent_ms = millis();
 
 		if (esp_now_send(t.mac, frame, sizeof(header) + len) != ESP_OK) {
-			send_status = STATUS_FAIL;   // couldn't even queue it
+			send_status = STATUS_FAIL;
 		}
 	}
 
-	void EspNow::on_send(const uint8_t* /*mac*/, esp_now_send_status_t status) {
+	void EspNow::on_send(const uint8_t*, esp_now_send_status_t status) {
 		if (s_self) {
 			s_self->send_status = (status == ESP_NOW_SEND_SUCCESS) ? STATUS_SUCCESS : STATUS_FAIL;
 		}
@@ -194,7 +224,7 @@ namespace net {
 		memcpy(&header, data, sizeof(header));
 
 		if (header.len > len - static_cast<int>(sizeof(FragHeader)) || header.count == 0) {
-			return;   // malformed
+			return;
 		}
 
 		const uint64_t key = mac_to_key(mac);
@@ -226,11 +256,10 @@ namespace net {
 			}
 
 			if (xQueueSend(delivered, &item, 0) != pdTRUE) {
-				delete item;   // queue full -> drop
+				delete item;
 			}
 		}
 
-		// Drop any half-received messages that have gone stale.
 		const unsigned long now = millis();
 		for (auto peer = incoming.begin(); peer != incoming.end();) {
 			for (auto msg = peer->second.begin(); msg != peer->second.end();) {

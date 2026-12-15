@@ -7,7 +7,7 @@ void Dns::start(const IPAddress& ip, uint16_t port) {
 		return;
 	}
 
-	server.start(port, "*", ip);   // "*" -> resolve every hostname to ip
+	server.start(port, "*", ip);
 	running = true;
 }
 

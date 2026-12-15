@@ -1,23 +1,39 @@
 #include "dht/dht11_sensor.h"
 
-#include "store/dht_store.h"
+#include "dht_section.h"
+#include "dht_store.h"
 
 #include <algorithm>
 
 namespace {
-	// Every declared sensor, in the order of declaration: its number for the
-	// captive portal. Built inside a function because sensors are global objects
-	// of other files, which may be constructed before this file's globals.
+	/**
+	 * @brief Every declared sensor, in the order of declaration: its number for the
+	 *        setup portal.
+	 *
+	 * Built inside a function because sensors are global objects of other files,
+	 * which may be constructed before this file's globals.
+	 * @return The list of sensors.
+	 */
 	std::vector<DHT11Sensor*>& sensors() {
 		static std::vector<DHT11Sensor*> list;
 		return list;
 	}
 
-	constexpr uint32_t START_MS = 20;      // the start signal: the line held low for at least 18 ms
-	constexpr uint32_t TIMEOUT_US = 200;   // no level of a reply lasts longer than ~90 us
-	constexpr uint32_t ONE_US = 48;        // a bit's high level: ~27 us is a 0, ~70 us a 1
+	/** @brief The start signal: how long the line is held low, in ms. The DHT11 needs at least 18. */
+	constexpr uint32_t START_MS = 20;
 
-	// How long the line stays at `level`, in us, up to TIMEOUT_US
+	/** @brief The longest a level of a reply may last, in µs. None lasts longer than ~90. */
+	constexpr uint32_t TIMEOUT_US = 200;
+
+	/** @brief A bit's high level above this many µs is a 1: ~27 µs is a 0, ~70 µs a 1. */
+	constexpr uint32_t ONE_US = 48;
+
+	/**
+	 * @brief Measures how long the line stays at a level.
+	 * @param pin The data pin.
+	 * @param level The level it is at: HIGH or LOW.
+	 * @return The time in µs until it changed, or TIMEOUT_US when it did not change in time.
+	 */
 	uint32_t hold_time(uint8_t pin, int level) {
 		const uint32_t start = micros();
 		uint32_t elapsed = 0;
@@ -29,7 +45,8 @@ namespace {
 }
 
 DHT11Sensor::DHT11Sensor() {
-	sensors().push_back(this);   // before setup(): nothing else runs yet
+	static DHTSection section;
+	sensors().push_back(this);
 }
 
 DHT11Sensor::~DHT11Sensor() {
@@ -41,7 +58,7 @@ DHT11Sensor::~DHT11Sensor() {
 
 void DHT11Sensor::begin() {
 	if (task) {
-		return;   // already begun
+		return;
 	}
 
 	const uint8_t index = std::find(sensors().begin(), sensors().end(), this) - sensors().begin();
@@ -51,8 +68,9 @@ void DHT11Sensor::begin() {
 		return;
 	}
 
-	pinMode(pin, OUTPUT_OPEN_DRAIN | PULLUP);   // pulls the line low or lets it go, and reads it back
-	digitalWrite(pin, HIGH);                    // let go: idle
+	// Open drain: the pin pulls the line low or lets it go, and reads it back
+	pinMode(pin, OUTPUT_OPEN_DRAIN | PULLUP);
+	digitalWrite(pin, HIGH);
 	xTaskCreate(&DHT11Sensor::run, "dht", TASK_STACK, this, TASK_PRIORITY, &task);
 }
 
@@ -67,13 +85,13 @@ void DHT11Sensor::on_read(std::function<void(float, uint8_t)> callback) {
 void DHT11Sensor::run(void* sensor) {
 	DHT11Sensor* self = static_cast<DHT11Sensor*>(sensor);
 	for (;;) {
-		vTaskDelay(pdMS_TO_TICKS(READ_MS));   // first too: the DHT11 needs a second after power-up
+		vTaskDelay(pdMS_TO_TICKS(READ_MS));
 		self->read();
 	}
 }
 
 void DHT11Sensor::read() {
-	uint8_t data[5] = {};   // humidity, its tenths, temperature, its tenths, checksum
+	uint8_t data[5] = {};
 	if (!receive(data)) {
 		log_w("DHT11 on pin %u did not answer: check its wiring", pin);
 		return;
@@ -86,27 +104,27 @@ void DHT11Sensor::read() {
 	const float humidity = data[0] + data[1] * 0.1f;
 	float celsius = data[2] + (data[3] & 0x7F) * 0.1f;
 	if (data[3] & 0x80) {
-		celsius = -celsius;   // below zero
+		celsius = -celsius;
 	}
 	fire_read(celsius, lroundf(humidity));
 }
 
 bool DHT11Sensor::receive(uint8_t (&data)[5]) {
-	digitalWrite(pin, LOW);   // the start signal
+	digitalWrite(pin, LOW);
 	vTaskDelay(pdMS_TO_TICKS(START_MS));
 
-	// The reply is timed by polling. Interrupts stay on: a short one between two
-	// edges stays well within the 21 us either side of ONE_US, and the checksum
-	// catches the rest. Only task switches wait, as one would lose the reply.
+	// The reply is timed by polling with interrupts on: a short one between two
+	// edges stays well within the 21 µs either side of ONE_US, and the checksum
+	// catches the rest. Task switches wait, as one would lose the reply.
 	vTaskSuspendAll();
-	digitalWrite(pin, HIGH);   // let go: the sensor answers 20-40 us later
+	digitalWrite(pin, HIGH);
 
-	bool answered = hold_time(pin, LOW) < TIMEOUT_US   // the line rising once let go
-		&& hold_time(pin, HIGH) < TIMEOUT_US           // until the sensor pulls it low
-		&& hold_time(pin, LOW) < TIMEOUT_US            // its reply: 80 us low,
-		&& hold_time(pin, HIGH) < TIMEOUT_US;          // then 80 us high
+	bool answered = hold_time(pin, LOW) < TIMEOUT_US
+		&& hold_time(pin, HIGH) < TIMEOUT_US
+		&& hold_time(pin, LOW) < TIMEOUT_US
+		&& hold_time(pin, HIGH) < TIMEOUT_US;
 	for (uint8_t bit = 0; answered && bit < 40; bit++) {
-		const bool started = hold_time(pin, LOW) < TIMEOUT_US;   // ~50 us low before every bit
+		const bool started = hold_time(pin, LOW) < TIMEOUT_US;
 		const uint32_t high = hold_time(pin, HIGH);
 		answered = started && high < TIMEOUT_US;
 		data[bit / 8] = data[bit / 8] << 1 | (high > ONE_US);

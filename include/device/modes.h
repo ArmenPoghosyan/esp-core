@@ -3,18 +3,25 @@
 #include <cstdint>
 
 /**
- * The settings of each mode ability: SpeedMode (SPEED_*) and EffectMode (LIGHT_EFFECT_*).
+ * @brief The settings of SpeedMode: how fast a device goes.
  *
  * The server keeps the same numbers (App\Helpers\Modes) and gives them their names
  * for Google, so a number must never change once released: add new ones at the end.
  */
-
 enum SpeedSetting : uint8_t {
 	SPEED_SLOW = 1,
 	SPEED_MEDIUM = 2,
 	SPEED_FAST = 3,
 };
 
+/**
+ * @brief The settings of EffectMode: the effects a light shows.
+ *
+ * The server keeps the same numbers (App\Helpers\Modes) and gives them their names
+ * for Google, so a number must never change once released: add new ones at the end.
+ * Of the palette effects, a *_FLOW one scrolls the palette along the strip and a
+ * *_NOISE one lays it over drifting noise.
+ */
 enum LightEffect : uint8_t {
 	// one color
 	LIGHT_EFFECT_SOLID = 1,
@@ -36,6 +43,7 @@ enum LightEffect : uint8_t {
 	LIGHT_EFFECT_TWINKLE = 17,
 	LIGHT_EFFECT_GLITTER = 18,
 	LIGHT_EFFECT_GRADIENT = 19,
+	/** @brief The color and its complement, a pair every 16 LEDs, scrolling. */
 	LIGHT_EFFECT_TWO_TONE = 20,
 	LIGHT_EFFECT_RIPPLE = 21,
 	LIGHT_EFFECT_DRIP = 22,
@@ -43,12 +51,17 @@ enum LightEffect : uint8_t {
 	LIGHT_EFFECT_LIGHTNING = 24,
 	LIGHT_EFFECT_DISSOLVE = 25,
 	LIGHT_EFFECT_SHIMMER = 26,
+	/** @brief Two waves of the color's brightness, moving at different rates, crossing. */
 	LIGHT_EFFECT_INTERFERENCE = 27,
 	LIGHT_EFFECT_JUGGLE = 28,
+	/** @brief The color with a dark gap every 8 LEDs, running along. */
 	LIGHT_EFFECT_INVERSE_CHASE = 29,
 	LIGHT_EFFECT_STRIPES = 30,
+	/** @brief The color grows from the middle to both ends and back. */
 	LIGHT_EFFECT_SPLIT = 31,
+	/** @brief Six dots swinging at slightly different rates: they fall in and out of step every 36 s. */
 	LIGHT_EFFECT_PENDULUM = 32,
+	/** @brief Sawtooth ramps of brightness, a tooth every 10 LEDs, scrolling. */
 	LIGHT_EFFECT_SAW = 33,
 	LIGHT_EFFECT_BREATHING_WAVE = 34,
 
@@ -73,10 +86,13 @@ enum LightEffect : uint8_t {
 	LIGHT_EFFECT_RAINBOW_DISSOLVE = 52,
 	LIGHT_EFFECT_RAINBOW_STRIPES = 53,
 	LIGHT_EFFECT_RAINBOW_STROBE = 54,
+	/** @brief Hue and brightness roll along the strip in waves that keep changing length. */
 	LIGHT_EFFECT_PRIDE = 55,
 	LIGHT_EFFECT_PLASMA = 56,
 	LIGHT_EFFECT_COLOR_WAVES = 57,
+	/** @brief Palette stripes pulsing at 120 beats a minute. */
 	LIGHT_EFFECT_BPM = 58,
+	/** @brief Every beat, each 5-LED segment glides to a new random color. */
 	LIGHT_EFFECT_DISCO = 59,
 
 	// nature

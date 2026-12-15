@@ -47,7 +47,7 @@ namespace net {
 		if (accepted) {
 			log_i("POST /iam -> %d", response.status);
 			pending = false;
-			alive_ms = millis();   // the server sets last_active on /iam as well
+			alive_ms = millis();
 			device_manager.apply_state(doc["state"].as<JsonObjectConst>());
 			fire_accepted({doc["channel"] | "", doc["mqtt"]["username"] | "", doc["mqtt"]["password"] | ""});
 			return;
@@ -64,7 +64,7 @@ namespace net {
 
 	void Iam::fire_accepted(const MqttLogin& login) {
 		for (size_t i = 0; i < accepted_callbacks.size(); i++) {
-			const std::function<void(const MqttLogin&)> callback = accepted_callbacks[i];   // a copy: it may register more
+			const std::function<void(const MqttLogin&)> callback = accepted_callbacks[i];
 			callback(login);
 		}
 	}

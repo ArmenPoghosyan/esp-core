@@ -1,7 +1,12 @@
-#include "store/led_strip_store.h"
+#include "led_strip_store.h"
 
 namespace {
-	// A key per strip, e.g. "count0"
+	/**
+	 * @brief Builds a strip's key for a setting.
+	 * @param name The setting, e.g. "count".
+	 * @param strip The strip's number, from 0.
+	 * @return The key, e.g. "count0".
+	 */
 	String key(const char* name, uint8_t strip) {
 		return name + String(strip);
 	}

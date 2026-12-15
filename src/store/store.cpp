@@ -1,6 +1,6 @@
 #include "store/store.h"
 
-#include "env.h"   // MEMORY_TYPE + MEMORY_* option macros (via consts.h)
+#include "env.h"
 
 // An undefined name counts as 0 inside #if, so a missing include would
 // silently select the EEPROM backend. Fail loudly instead.
@@ -8,7 +8,6 @@
 #error "MEMORY_TYPE is not defined: it comes from env.h and consts.h"
 #endif
 
-// Pull in the backend header for the selected memory type.
 #if MEMORY_TYPE == MEMORY_EEPROM
 #include <EEPROM.h>
 #include <vector>
@@ -21,32 +20,52 @@
 #include <Preferences.h>
 #endif
 
-// The constructor is backend-agnostic; it just remembers the namespace.
 Store::Store(const char* ns) : ns(ns) {}
 
-// ===========================================================================
-//  EEPROM and FLASH share the same emulation: the whole store is a list of
-//  (namespace, key, value) records serialized into one blob. Only *where* the
-//  blob is persisted differs, which is the backend_read()/backend_write() hook.
-// ===========================================================================
 #if MEMORY_TYPE == MEMORY_EEPROM || MEMORY_TYPE == MEMORY_FLASH
 
 namespace {
+	/**
+	 * @brief One stored value, with the namespace and key it is stored under.
+	 */
 	struct Record {
+		/** @brief The namespace. */
 		String ns;
+
+		/** @brief The key. */
 		String key;
+
+		/** @brief The value, as text: numbers are kept in decimal. */
 		String value;
 	};
 
-	// Persistence hooks — defined in the backend-specific section further down.
+	/**
+	 * @brief Reads the serialized store from the backend: the EEPROM region or the LittleFS file.
+	 * @return The blob; empty when nothing valid is stored yet.
+	 */
 	std::vector<uint8_t> backend_read();
+
+	/**
+	 * @brief Writes the serialized store to the backend, replacing what it held.
+	 * @param blob The serialized store.
+	 */
 	void backend_write(const std::vector<uint8_t>& blob);
 
+	/**
+	 * @brief Appends a 16-bit number, high byte first.
+	 * @param out The blob it appends to.
+	 * @param value The number.
+	 */
 	void write_u16(std::vector<uint8_t>& out, uint16_t value) {
 		out.push_back(static_cast<uint8_t>(value >> 8));
 		out.push_back(static_cast<uint8_t>(value & 0xFF));
 	}
 
+	/**
+	 * @brief Appends a string: its length, as write_u16() writes it, then its bytes.
+	 * @param out The blob it appends to.
+	 * @param s The string, at most 65535 bytes.
+	 */
 	void write_str(std::vector<uint8_t>& out, const String& s) {
 		write_u16(out, static_cast<uint16_t>(s.length()));
 		for (size_t i = 0; i < s.length(); i++) {
@@ -54,6 +73,13 @@ namespace {
 		}
 	}
 
+	/**
+	 * @brief Reads a 16-bit number written by write_u16().
+	 * @param in The blob.
+	 * @param pos Where to read, from 0; moved past the number, or to the end when
+	 *            fewer than 2 bytes are left.
+	 * @return The number, or 0 when fewer than 2 bytes are left.
+	 */
 	uint16_t read_u16(const std::vector<uint8_t>& in, size_t& pos) {
 		if (pos + 1 >= in.size()) {
 			pos = in.size();
@@ -64,6 +90,12 @@ namespace {
 		return value;
 	}
 
+	/**
+	 * @brief Reads a string written by write_str().
+	 * @param in The blob.
+	 * @param pos Where to read, from 0; moved past the string.
+	 * @return The string, cut short when the blob ends first.
+	 */
 	String read_str(const std::vector<uint8_t>& in, size_t& pos) {
 		const uint16_t len = read_u16(in, pos);
 		String s;
@@ -74,12 +106,17 @@ namespace {
 		return s;
 	}
 
+	/**
+	 * @brief Reads the whole store from the backend: the number of records, then each
+	 *        record's namespace, key and value.
+	 * @return Every record of every namespace; none when nothing is stored yet.
+	 */
 	std::vector<Record> load_all() {
 		std::vector<Record> records;
 
 		const std::vector<uint8_t> blob = backend_read();
 		if (blob.size() < 2) {
-			return records;   // empty / uninitialized
+			return records;
 		}
 
 		size_t pos = 0;
@@ -95,6 +132,10 @@ namespace {
 		return records;
 	}
 
+	/**
+	 * @brief Writes the whole store to the backend, as load_all() reads it.
+	 * @param records Every record of every namespace.
+	 */
 	void save_all(const std::vector<Record>& records) {
 		std::vector<uint8_t> blob;
 		write_u16(blob, static_cast<uint16_t>(records.size()));
@@ -111,7 +152,7 @@ void Store::clear() {
 	std::vector<Record> kept;
 	for (const Record& r : load_all()) {
 		if (r.ns != ns) {
-			kept.push_back(r);   // keep other namespaces, drop ours
+			kept.push_back(r);
 		}
 	}
 	save_all(kept);
@@ -172,21 +213,22 @@ void Store::put_uint(const char* key, uint32_t value) {
 	put_string(key, String(value));
 }
 
-#endif   // shared EEPROM/FLASH store logic
+#endif
 
-// ===========================================================================
-//  Backend-specific persistence.
-// ===========================================================================
 #if MEMORY_TYPE == MEMORY_EEPROM
 
-// One flat EEPROM region holds the whole serialized store: [uint16 length][blob].
 #ifndef STORE_EEPROM_SIZE
+/** @brief The EEPROM region's size, in bytes: a 2-byte length, then the serialized store. */
 #define STORE_EEPROM_SIZE 512
 #endif
 
 namespace {
+	/** @brief Whether EEPROM.begin() has run. */
 	bool eeprom_ready = false;
 
+	/**
+	 * @brief Starts the EEPROM, STORE_EEPROM_SIZE bytes, on the first call.
+	 */
 	void eeprom_ensure() {
 		if (!eeprom_ready) {
 			EEPROM.begin(STORE_EEPROM_SIZE);
@@ -194,13 +236,19 @@ namespace {
 		}
 	}
 
+	/**
+	 * @brief Reads the serialized store from the EEPROM: a 2-byte length, high byte
+	 *        first, then the blob.
+	 * @return The blob; empty when the region is blank (length 0xFFFF) or its length
+	 *         does not fit the region.
+	 */
 	std::vector<uint8_t> backend_read() {
 		eeprom_ensure();
 
 		std::vector<uint8_t> blob;
 		const uint16_t length = (static_cast<uint16_t>(EEPROM.read(0)) << 8) | EEPROM.read(1);
 		if (length == 0xFFFF || static_cast<size_t>(length) + 2 > STORE_EEPROM_SIZE) {
-			return blob;   // uninitialized flash or corrupt length
+			return blob;
 		}
 
 		blob.reserve(length);
@@ -210,11 +258,18 @@ namespace {
 		return blob;
 	}
 
+	/**
+	 * @brief Writes the serialized store to the EEPROM, after its 2-byte length.
+	 *
+	 * A blob that does not fit in STORE_EEPROM_SIZE is not written at all, rather
+	 * than corrupt the region: the change is lost.
+	 * @param blob The serialized store.
+	 */
 	void backend_write(const std::vector<uint8_t>& blob) {
 		eeprom_ensure();
 
 		if (blob.size() + 2 > STORE_EEPROM_SIZE) {
-			return;   // would overflow the region — refuse rather than corrupt
+			return;
 		}
 
 		EEPROM.write(0, static_cast<uint8_t>(blob.size() >> 8));
@@ -228,18 +283,27 @@ namespace {
 
 #elif MEMORY_TYPE == MEMORY_FLASH
 
-// The whole serialized store lives in a single LittleFS file.
 namespace {
+	/** @brief The LittleFS file that holds the whole serialized store. */
 	constexpr const char* STORE_PATH = "/store.kv";
+
+	/** @brief Whether LittleFS.begin() has run. */
 	bool fs_ready = false;
 
+	/**
+	 * @brief Mounts LittleFS on the first call, formatting it when it does not mount.
+	 */
 	void fs_ensure() {
 		if (!fs_ready) {
-			LittleFS.begin(/*formatOnFail=*/true);
+			LittleFS.begin(true);
 			fs_ready = true;
 		}
 	}
 
+	/**
+	 * @brief Reads the serialized store from STORE_PATH.
+	 * @return The file's bytes; empty when there is no file yet.
+	 */
 	std::vector<uint8_t> backend_read() {
 		fs_ensure();
 
@@ -257,6 +321,11 @@ namespace {
 		return blob;
 	}
 
+	/**
+	 * @brief Overwrites STORE_PATH with the serialized store; does nothing when the
+	 *        file cannot be opened.
+	 * @param blob The serialized store.
+	 */
 	void backend_write(const std::vector<uint8_t>& blob) {
 		fs_ensure();
 
@@ -272,18 +341,18 @@ namespace {
 	}
 }
 
-#else   // ---- MEMORY_PREFERENCES (ESP32, default) ----
+#else
 
 void Store::clear() {
 	Preferences prefs;
-	prefs.begin(ns, /*readOnly=*/false);
+	prefs.begin(ns, false);
 	prefs.clear();
 	prefs.end();
 }
 
 bool Store::has_key(const char* key) const {
 	Preferences prefs;
-	prefs.begin(ns, /*readOnly=*/true);
+	prefs.begin(ns, true);
 	const bool present = prefs.isKey(key);
 	prefs.end();
 	return present;
@@ -291,14 +360,14 @@ bool Store::has_key(const char* key) const {
 
 void Store::remove_key(const char* key) {
 	Preferences prefs;
-	prefs.begin(ns, /*readOnly=*/false);
+	prefs.begin(ns, false);
 	prefs.remove(key);
 	prefs.end();
 }
 
 String Store::get_string(const char* key, const String& fallback) const {
 	Preferences prefs;
-	prefs.begin(ns, /*readOnly=*/true);
+	prefs.begin(ns, true);
 	String value = prefs.getString(key, fallback);
 	prefs.end();
 	return value;
@@ -306,14 +375,14 @@ String Store::get_string(const char* key, const String& fallback) const {
 
 void Store::put_string(const char* key, const String& value) {
 	Preferences prefs;
-	prefs.begin(ns, /*readOnly=*/false);
+	prefs.begin(ns, false);
 	prefs.putString(key, value);
 	prefs.end();
 }
 
 uint32_t Store::get_uint(const char* key, uint32_t fallback) const {
 	Preferences prefs;
-	prefs.begin(ns, /*readOnly=*/true);
+	prefs.begin(ns, true);
 	const uint32_t value = prefs.getUInt(key, fallback);
 	prefs.end();
 	return value;
@@ -321,7 +390,7 @@ uint32_t Store::get_uint(const char* key, uint32_t fallback) const {
 
 void Store::put_uint(const char* key, uint32_t value) {
 	Preferences prefs;
-	prefs.begin(ns, /*readOnly=*/false);
+	prefs.begin(ns, false);
 	prefs.putUInt(key, value);
 	prefs.end();
 }

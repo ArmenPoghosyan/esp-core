@@ -16,24 +16,22 @@ namespace net {
 
 	Wifi::~Wifi() {
 		if (event_id) {
-			WiFi.removeEvent(event_id);   // the callback captures `this`
+			WiFi.removeEvent(event_id);
 		}
 	}
 
-	// ---------------------------------------------------------------- lifecycle
-
 	void Wifi::begin() {
 		if (event_id) {
-			return;   // already started
+			return;
 		}
 
 		WiFi.persistent(false);
-		WiFi.setSleep(false);           // keep the radio responsive: faster joins, fewer drops
-		WiFi.setAutoReconnect(false);   // every join is issued by loop(), so it always knows what the radio is doing
+		WiFi.setSleep(false);
+		WiFi.setAutoReconnect(false);
 
-		// Runs in the Wi-Fi event task: only note why the join failed, loop() decides
-		// what to do about it. ASSOC_LEAVE means we left on purpose (switching to
-		// another network), so it is not a failure.
+		// Runs in the Wi-Fi event task, so it only notes why the join failed and
+		// leaves the rest to loop(). ASSOC_LEAVE means the board left on purpose, to
+		// switch networks, so it is not a failure.
 		const auto note_failure = [this](arduino_event_id_t, arduino_event_info_t info) {
 			const uint8_t reason = info.wifi_sta_disconnected.reason;
 			if (reason != WIFI_REASON_ASSOC_LEAVE) {
@@ -44,7 +42,7 @@ namespace net {
 
 		button.onLongPress(WIFI_BUTTON_HOLD_MS, [this]() { toggle_requested = true; });
 
-		connect();   // with nothing stored this simply waits
+		connect();
 	}
 
 	void Wifi::loop() {
@@ -61,14 +59,14 @@ namespace net {
 				} else if (const uint8_t reason = join_failure.exchange(0)) {
 					on_join_failed(reason);
 				} else if (millis() - timer_ms >= WIFI_CONNECT_TIMEOUT_MS) {
-					next_network();   // the AP answers but the join never completes
+					next_network();
 				}
 				break;
 
 			case State::CONNECTED:
 				if (WiFi.status() != WL_CONNECTED) {
 					log_i("lost '%s'", networks[index].ssid.c_str());
-					start_pass(networks[index].ssid);   // rejoin it first; fail over if it is gone
+					start_pass(networks[index].ssid);
 					fire_disconnected();
 				}
 				break;
@@ -84,8 +82,6 @@ namespace net {
 		}
 	}
 
-	// ---------------------------------------------------------------- one pass over the stored networks
-
 	void Wifi::connect() {
 		start_pass(WIFI_PREFER_LAST_GOOD ? credentials.get_last_connected() : String());
 	}
@@ -95,12 +91,11 @@ namespace net {
 		index = 0;
 
 		if (networks.empty()) {
-			set_state(State::DISCONNECTED);   // nothing stored: wait for the portal to add a network
+			set_state(State::DISCONNECTED);
 			timer_ms = millis();
 			return;
 		}
 
-		// The preferred network goes first; the others keep their stored order.
 		const auto it = std::find_if(networks.begin(), networks.end(), [&preferred](const Credentials& c) { return c.ssid == preferred; });
 		if (it != networks.end()) {
 			std::rotate(networks.begin(), it, it + 1);
@@ -121,7 +116,7 @@ namespace net {
 	}
 
 	void Wifi::join() {
-		join_failure = 0;   // a failure noted before this point belongs to an earlier join
+		join_failure = 0;
 		WiFi.begin(networks[index].ssid.c_str(), networks[index].password.c_str());
 	}
 
@@ -132,8 +127,7 @@ namespace net {
 			return;
 		}
 
-		// The whole pass failed: wait, then start over.
-		WiFi.disconnect();   // stop a join that may still be in flight, so this state really is idle
+		WiFi.disconnect();
 		set_state(State::DISCONNECTED);
 		timer_ms = millis();
 	}
@@ -142,10 +136,6 @@ namespace net {
 		log_i("'%s' failed after %lu ms: %s", networks[index].ssid.c_str(), millis() - timer_ms,
 			WiFi.disconnectReasonName(static_cast<wifi_err_reason_t>(reason)));
 
-		// "Not found" will not change within seconds, so move on at once. Any other
-		// reason means the AP answered but the join failed, which is often
-		// transient, so ask again. The timer keeps running: WIFI_CONNECT_TIMEOUT_MS
-		// still bounds the total time spent on this network.
 		const bool missing = reason == WIFI_REASON_NO_AP_FOUND;
 		if (!missing && ++attempts < WIFI_CONNECT_ATTEMPTS) {
 			join();
@@ -159,7 +149,7 @@ namespace net {
 		set_state(State::CONNECTED);
 
 		if (WIFI_PREFER_LAST_GOOD) {
-			credentials.set_last_connected(networks[index].ssid);   // writes flash only when it changed
+			credentials.set_last_connected(networks[index].ssid);
 		}
 
 		fire_connected();
@@ -168,7 +158,7 @@ namespace net {
 	void Wifi::disconnect() {
 		const bool was_connected = state == State::CONNECTED;
 
-		WiFi.disconnect(true);   // true: also turn the radio off
+		WiFi.disconnect(true);
 		set_state(State::DISCONNECTED);
 		timer_ms = millis();
 
@@ -177,24 +167,21 @@ namespace net {
 		}
 	}
 
-	// ---------------------------------------------------------------- captive (setup) mode
-
 	void Wifi::start_captive() {
 		const bool was_connected = state == State::CONNECTED;
 
 		if (state == State::CONNECTING) {
-			WiFi.disconnect();   // a join hopping across channels would make the setup AP unstable
+			WiFi.disconnect();
 		}
 
-		// AP_STA keeps a current connection alive while the setup portal is open.
 		WiFi.mode(WIFI_AP_STA);
-		WiFi.softAP(device_manager.get_ap_name().c_str());   // "<manufacturer>-<MAC suffix>"
+		WiFi.softAP(device_manager.get_ap_name().c_str());
 		set_state(State::CAPTIVE);
 
 		network.captive_portal().begin();
 
 		if (was_connected) {
-			fire_disconnected();   // is_connected() is false from here on, even though the link may still be up
+			fire_disconnected();
 		}
 	}
 
@@ -202,7 +189,7 @@ namespace net {
 		network.captive_portal().stop();
 		WiFi.softAPdisconnect(true);
 		WiFi.mode(WIFI_STA);
-		connect();   // the portal may have changed the stored networks
+		connect();
 	}
 
 	void Wifi::toggle_captive() {
@@ -212,8 +199,6 @@ namespace net {
 			start_captive();
 		}
 	}
-
-	// ---------------------------------------------------------------- status
 
 	bool Wifi::is_connected() const {
 		return state == State::CONNECTED;
@@ -231,8 +216,6 @@ namespace net {
 		return WiFi.localIP().toString();
 	}
 
-	// ---------------------------------------------------------------- callbacks
-
 	void Wifi::on_connected(std::function<void()> callback) {
 		connected_callbacks.push_back(std::move(callback));
 	}
@@ -241,18 +224,16 @@ namespace net {
 		disconnected_callbacks.push_back(std::move(callback));
 	}
 
-	// Both are called after the state change is complete, so a callback sees the
-	// new state and may safely call connect(), disconnect() or start_captive().
 	void Wifi::fire_connected() {
 		for (size_t i = 0; i < connected_callbacks.size(); i++) {
-			const std::function<void()> callback = connected_callbacks[i];   // a copy: it may register more
+			const std::function<void()> callback = connected_callbacks[i];
 			callback();
 		}
 	}
 
 	void Wifi::fire_disconnected() {
 		for (size_t i = 0; i < disconnected_callbacks.size(); i++) {
-			const std::function<void()> callback = disconnected_callbacks[i];   // a copy: it may register more
+			const std::function<void()> callback = disconnected_callbacks[i];
 			callback();
 		}
 	}
@@ -260,10 +241,8 @@ namespace net {
 	void Wifi::set_state(State next) {
 		state = next;
 
-		// The server refuses a board without its certificate, whatever the network:
-		// the error code says so, except in captive mode, where the certificate is set.
 		if (state != State::CAPTIVE && !CertificateStore().has_certificate()) {
-			if (!code_shown) {   // as below: keep the rhythm while stepping through the networks
+			if (!code_shown) {
 				led.blink_code(WIFI_CODE_NO_CERTIFICATE, WIFI_BLINK_CODE_MS, WIFI_BLINK_CODE_PAUSE_MS);
 				code_shown = true;
 				blink_ms = 0;
@@ -279,8 +258,6 @@ namespace net {
 			return;
 		}
 
-		// Restart the blink only when its rate changes, so stepping through the
-		// networks keeps a steady rhythm.
 		const unsigned long wanted = (state == State::CAPTIVE) ? WIFI_BLINK_CAPTIVE_MS : WIFI_BLINK_IDLE_MS;
 		if (wanted != blink_ms) {
 			led.blink(wanted);

@@ -15,7 +15,8 @@ class IDevice;
 namespace net {
 
 /**
- * @brief Receives state changes from the server over MQTT (TLS). Configured in env.h.
+ * @brief Receives state changes from the server over MQTT (TLS), and sends the board's
+ *        reports and alive messages. Configured in env.h.
  *
  * Iam hands over the channel and its login from every accepted /iam with connect(). The module
  * then subscribes to "<channel>": the server publishes {"state": {"<device id>": {"brightness": 20, ...}, ...}}
@@ -53,38 +54,143 @@ namespace net {
  */
 class Mqtt {
 	public:
+	/**
+	 * @brief Builds the MQTT client on the module's TLS connection.
+	 */
 	Mqtt();
 
-	void begin();   // call once; Network::begin() does in Wi-Fi mode
+	/**
+	 * @brief Sets up TLS and the broker, and listens for Wi-Fi drops and accepted /iam.
+	 *
+	 * Call once. Network::begin() calls it in Wi-Fi mode, unless deep sleep is enabled.
+	 * Every accepted /iam brings a new channel and login, passed to connect(); a Wi-Fi
+	 * drop closes the connection and forgets them.
+	 */
+	void begin();
+
+	/**
+	 * @brief Keeps the broker connection: delivers messages to on_message(), keeps the
+	 *        connection alive, sends due reports, and reconnects once the wait is over.
+	 *
+	 * Called by Network::loop() in the network task. Does nothing while there is no
+	 * channel. Blocks for up to MQTT_TIMEOUT_S for the TCP connect and again for the
+	 * TLS handshake while connecting.
+	 */
 	void loop();
 
-	void connect(const MqttLogin& login);   // replaces any previous channel and login; loop() connects
-	bool publish_alive();                  // publish to "alive/<channel>"; false while not connected and subscribed
+	/**
+	 * @brief Takes a new channel and login, closing the connection to the previous
+	 *        channel, which the server no longer publishes to. loop() connects at once.
+	 * @param login The channel and broker login an accepted /iam issued.
+	 */
+	void connect(const MqttLogin& login);
 
-	void on_connected(std::function<void()> callback);      // connected to the broker and subscribed
-	void on_disconnected(std::function<void()> callback);   // that connection was lost or closed
+	/**
+	 * @brief Publishes an empty message to "alive/<channel>".
+	 * @return false while not connected and subscribed, or when the publish fails.
+	 */
+	bool publish_alive();
+
+	/**
+	 * @brief Registers a callback for when the broker connection is up and subscribed.
+	 * @param callback Called in the network task.
+	 */
+	void on_connected(std::function<void()> callback);
+
+	/**
+	 * @brief Registers a callback for when that connection is lost, or is closed because
+	 *        Wi-Fi dropped or a new channel arrived.
+	 * @param callback Called in the network task.
+	 */
+	void on_disconnected(std::function<void()> callback);
 
 	private:
-	void open();    // connect to the broker and subscribe; on failure, schedule the next try
-	void close();   // disconnect and forget the channel and login
+	/**
+	 * @brief Connects to the broker, subscribes to "<channel>" and publishes "online/<channel>".
+	 *
+	 * The channel is the client id: the broker accepts the login only with it, and only
+	 * for the topics named after it. "offline/<channel>" is the last will, which the broker
+	 * publishes when the connection is lost. On success the wait is reset, so a later drop
+	 * is retried at once, and the reports' intervals start over. On failure, being connected
+	 * but not subscribed included, it disconnects and waits MQTT_RETRY_MS before the next try,
+	 * doubling on each further failure up to MQTT_RETRY_MAX_MS.
+	 */
+	void open();
+
+	/**
+	 * @brief Publishes "offline/<channel>" when subscribed, disconnects, and forgets the
+	 *        channel and login.
+	 */
+	void close();
+
+	/**
+	 * @brief Applies a message from "<channel>" with DeviceManager::apply_state().
+	 *
+	 * The message is {"state": {"<device id>": {...}, ...}}: every device the server changed
+	 * at once, applied together.
+	 * @param topic The topic it came on.
+	 * @param payload The message, JSON.
+	 * @param length The message's length, in bytes.
+	 */
 	void on_message(char* topic, uint8_t* payload, unsigned int length);
-	void send_reports();   // publish the state of every device whose report is due
 
-	void fire_connected();      // runs the on_connected callbacks
-	void fire_disconnected();   // runs the on_disconnected callbacks
+	/**
+	 * @brief Publishes the state of every device whose report is due to "report/<channel>".
+	 *
+	 * Each report is {"state": {"<device id>": {...}}}: the state as the device writes it,
+	 * under its id. A device's first interval starts when this connection first sees it,
+	 * as /iam has just sent the state. A failed report is not retried early: the next one
+	 * is due anyway.
+	 */
+	void send_reports();
 
+	/**
+	 * @brief Runs the on_connected() callbacks.
+	 *
+	 * Called once the state change is complete, so a callback sees the new state. Each
+	 * callback runs from a copy, as it may register more.
+	 */
+	void fire_connected();
+
+	/**
+	 * @brief Runs the on_disconnected() callbacks.
+	 *
+	 * Called once the state change is complete, so a callback sees the new state. Each
+	 * callback runs from a copy, as it may register more.
+	 */
+	void fire_disconnected();
+
+	/** @brief The TLS connection to the broker, checked against the Mozilla root-CA bundle. */
 	WiFiClientSecure secure;
+
+	/** @brief The MQTT client, over `secure`. */
 	PubSubClient client;
 
-	String channel;                 // empty = none: wait for the next /iam
-	String username;                // the broker login issued with the channel
-	String password;
-	bool subscribed = false;        // connected and subscribed: on_connected has fired
-	unsigned long last_try_ms = 0;
-	unsigned long wait_ms = 0;      // before the next try, 0 = at once
-	std::map<const IDevice*, unsigned long> reported_ms;   // each reporting device's last report, or this connection's start
+	/** @brief The channel: the client id and the topic subscribed to. Empty while there is none: wait for the next /iam. */
+	String channel;
 
+	/** @brief The broker username issued with the channel. */
+	String username;
+
+	/** @brief The broker password issued with the channel. */
+	String password;
+
+	/** @brief Connected and subscribed: on_connected has fired. */
+	bool subscribed = false;
+
+	/** @brief When the last connect failed, in ms since boot. */
+	unsigned long last_try_ms = 0;
+
+	/** @brief The wait before the next try, in ms; 0 = at once. */
+	unsigned long wait_ms = 0;
+
+	/** @brief Each reporting device's last report, or when this connection first saw it, in ms since boot. */
+	std::map<const IDevice*, unsigned long> reported_ms;
+
+	/** @brief The on_connected() callbacks. */
 	std::vector<std::function<void()>> connected_callbacks;
+
+	/** @brief The on_disconnected() callbacks. */
 	std::vector<std::function<void()>> disconnected_callbacks;
 };
 

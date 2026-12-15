@@ -1,16 +1,32 @@
 #include "store/credentials_store.h"
 
 namespace {
+	/** @brief The NVS key of the number of stored networks. */
 	constexpr const char* KEY_COUNT = "count";
-	constexpr const char* KEY_LAST = "last";   // SSID that connected most recently
 
-	// NVS keys are limited to 15 chars; "ssid"/"pass" + index stays well within.
+	/** @brief The NVS key of the SSID that connected most recently. */
+	constexpr const char* KEY_LAST = "last";
+
+	/**
+	 * @brief Builds the NVS key of a network's SSID.
+	 *
+	 * NVS keys are limited to 15 characters; "ssid" and the index stay well within.
+	 * @param index The network's place in the list, from 0.
+	 * @return The key, e.g. "ssid0".
+	 */
 	String ssid_key(size_t index) {
 		char buf[16];
 		snprintf(buf, sizeof(buf), "ssid%u", static_cast<unsigned>(index));
 		return String(buf);
 	}
 
+	/**
+	 * @brief Builds the NVS key of a network's password.
+	 *
+	 * NVS keys are limited to 15 characters; "pass" and the index stay well within.
+	 * @param index The network's place in the list, from 0.
+	 * @return The key, e.g. "pass0".
+	 */
 	String pass_key(size_t index) {
 		char buf[16];
 		snprintf(buf, sizeof(buf), "pass%u", static_cast<unsigned>(index));
@@ -64,7 +80,6 @@ bool CredentialsStore::remove_credentials(size_t index) {
 		return false;
 	}
 
-	// Shift later entries down so the list stays contiguous and ordered.
 	for (size_t i = index; i + 1 < n; i++) {
 		put_string(ssid_key(i).c_str(), get_string(ssid_key(i + 1).c_str()));
 		put_string(pass_key(i).c_str(), get_string(pass_key(i + 1).c_str()));

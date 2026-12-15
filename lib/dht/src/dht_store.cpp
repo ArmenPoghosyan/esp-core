@@ -1,7 +1,12 @@
-#include "store/dht_store.h"
+#include "dht_store.h"
 
 namespace {
-	// A key per sensor, e.g. "pin0"
+	/**
+	 * @brief Builds a sensor's key for a setting.
+	 * @param name The setting, e.g. "pin".
+	 * @param sensor The sensor's number, from 0.
+	 * @return The key, e.g. "pin0".
+	 */
 	String key(const char* name, uint8_t sensor) {
 		return name + String(sensor);
 	}

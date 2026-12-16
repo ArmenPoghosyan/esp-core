@@ -55,7 +55,7 @@ namespace effects {
 	 */
 	struct Effect {
 		/** @brief Its mode: a LIGHT_EFFECT_* of device/modes.h. */
-		uint8_t id;
+		uint16_t id;
 
 		/** @brief Draws one frame into the Frame it is given. */
 		void (*render)(Frame& f);
@@ -65,6 +65,6 @@ namespace effects {
 	extern const Effect list[];
 
 	/** @brief The number of effects in list. */
-	extern const uint8_t total;
+	extern const uint16_t total;
 
 }

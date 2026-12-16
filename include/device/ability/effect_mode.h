@@ -22,7 +22,7 @@ class EffectMode : public Mode<AbilityType::EFFECT_MODE> {
 	 * @brief Gets the effect.
 	 * @return A LIGHT_EFFECT_*, or 0 before set_settings().
 	 */
-	uint8_t get_effect() const {
+	uint16_t get_effect() const {
 		return get_state();
 	}
 
@@ -30,7 +30,7 @@ class EffectMode : public Mode<AbilityType::EFFECT_MODE> {
 	 * @brief Sets the effect, unless the light cannot show it.
 	 * @param effect A LIGHT_EFFECT_*.
 	 */
-	void set_effect(uint8_t effect) {
+	void set_effect(uint16_t effect) {
 		set_state_value(StateValue(effect));
 	}
 };

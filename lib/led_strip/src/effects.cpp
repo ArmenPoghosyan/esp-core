@@ -1973,8 +1973,7 @@ namespace effects {
 	};
 
 	/** @brief How many effects the list holds. */
-	const uint8_t total = sizeof(list) / sizeof(list[0]);
+	const uint16_t total = sizeof(list) / sizeof(list[0]);
 
-	static_assert(sizeof(list) / sizeof(list[0]) <= 255, "a mode is a uint8_t");
 
 }

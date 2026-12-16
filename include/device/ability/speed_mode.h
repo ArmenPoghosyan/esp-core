@@ -22,7 +22,7 @@ class SpeedMode : public Mode<AbilityType::SPEED_MODE> {
 	 * @brief Gets the speed.
 	 * @return A SPEED_*.
 	 */
-	uint8_t get_speed() const {
+	uint16_t get_speed() const {
 		return get_state();
 	}
 
@@ -30,7 +30,7 @@ class SpeedMode : public Mode<AbilityType::SPEED_MODE> {
 	 * @brief Sets the speed, unless it is not a SPEED_*.
 	 * @param speed A SPEED_*.
 	 */
-	void set_speed(uint8_t speed) {
+	void set_speed(uint16_t speed) {
 		set_state_value(StateValue(speed));
 	}
 };

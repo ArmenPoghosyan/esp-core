@@ -255,7 +255,7 @@ void ILEDStrip::render(Slot& slot, uint32_t t, uint32_t dt, CRGB color) {
 	effects::list[slot.mode].render(frame);
 }
 
-void ILEDStrip::start_effect(Slot& slot, uint8_t mode) {
+void ILEDStrip::start_effect(Slot& slot, uint16_t mode) {
 	slot.mode = mode;
 	slot.frozen = false;
 	slot.start = clock >> 16;
@@ -314,8 +314,8 @@ bool ILEDStrip::is_on() const {
 	return on;
 }
 
-void ILEDStrip::set_mode(uint8_t effect) {
-	uint8_t mode = 0;
+void ILEDStrip::set_mode(uint16_t effect) {
+	uint16_t mode = 0;
 	while (mode < effects::total && effects::list[mode].id != effect) {
 		mode++;
 	}
@@ -350,10 +350,10 @@ void ILEDStrip::set_mode(uint8_t effect) {
 	mix.go(255, now, ms);
 }
 
-std::vector<uint8_t> ILEDStrip::modes() {
-	std::vector<uint8_t> ids;
+std::vector<uint16_t> ILEDStrip::modes() {
+	std::vector<uint16_t> ids;
 	ids.reserve(effects::total);
-	for (uint8_t i = 0; i < effects::total; i++) {
+	for (uint16_t i = 0; i < effects::total; i++) {
 		ids.push_back(effects::list[i].id);
 	}
 	return ids;

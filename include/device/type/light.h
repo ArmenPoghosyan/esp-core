@@ -115,12 +115,12 @@ class Light : public GenericDevice<Abilities...> {
 						break;
 
 					case AbilityType::EFFECT_MODE:
-						strip.set_mode(convert_state<uint8_t>(value));
+						strip.set_mode(convert_state<uint16_t>(value));
 						break;
 
 					case AbilityType::SPEED_MODE: {
 						// Half, normal and double pace: every 43 steps doubles it.
-						const uint8_t speed = convert_state<uint8_t>(value);
+						const uint16_t speed = convert_state<uint16_t>(value);
 						strip.set_speed(speed == SPEED_SLOW ? 85 : speed == SPEED_FAST ? 171 : 128);
 						break;
 					}

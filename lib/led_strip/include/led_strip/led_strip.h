@@ -107,13 +107,13 @@ class ILEDStrip {
 	 * before begin(), it switches at once. An unknown mode is logged and ignored.
 	 * @param mode A LIGHT_EFFECT_* of device/modes.h.
 	 */
-	void set_mode(uint8_t mode);
+	void set_mode(uint16_t mode);
 
 	/**
 	 * @brief Lists the modes the strip has.
 	 * @return Every LIGHT_EFFECT_* the strip has, starting with LIGHT_EFFECT_SOLID.
 	 */
-	static std::vector<uint8_t> modes();
+	static std::vector<uint16_t> modes();
 
 	/**
 	 * @brief Sets the brightness, gliding to it over the transition time while the
@@ -240,7 +240,7 @@ class ILEDStrip {
 	 */
 	struct Slot {
 		/** @brief The effect's place in effects::list, not its LIGHT_EFFECT_*. */
-		uint8_t mode = 0;
+		uint16_t mode = 0;
 
 		/** @brief A still frame, left by switching modes mid-crossfade: it is no longer drawn. */
 		bool frozen = false;
@@ -300,7 +300,7 @@ class ILEDStrip {
 	 * @param slot The slot.
 	 * @param mode The effect's place in effects::list.
 	 */
-	void start_effect(Slot& slot, uint8_t mode);
+	void start_effect(Slot& slot, uint16_t mode);
 
 	/**
 	 * @brief Gives how long a change fades.

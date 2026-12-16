@@ -351,4 +351,7 @@ enum LightEffect : uint16_t {
 	LIGHT_EFFECT_SAPPHIRE = 298,
 	LIGHT_EFFECT_RUBY = 299,
 	LIGHT_EFFECT_AMBER = 300,
+
+	// holiday lights
+	LIGHT_EFFECT_TWINKLE_FOX = 301,
 };
